@@ -70,7 +70,7 @@ export function settingsPage() {
     <label>FAX番号<input name="fax" value="${h(s.fax)}"></label>
     <label class="span2">住所<textarea name="address" rows="2">${h(s.address)}</textarea></label>
     <label>問い合わせ先メール<input type="email" name="email" value="${h(s.email)}"></label>
-    <label>適格請求書発行事業者の登録番号<input name="reg_no" value="${h(s.reg_no)}" placeholder="T1234567890123" class="mono"></label>
+    <label>適格請求書発行事業者の登録番号<input name="reg_no" value="${h(s.reg_no)}" placeholder="T1234567890123"></label>
     <label class="span2">お振込先（事業の口座が未設定のときに使う）<textarea name="bank" rows="2" placeholder="〇〇銀行 〇〇支店 普通 0000000 カ）〇〇">${h(s.bank)}</textarea></label>
     <div class="span2 seal-field">
       <span class="lbl">印影（請求書の右上に入るハンコの画像）</span>
@@ -97,7 +97,7 @@ export function settingsPage() {
   <button type="button" class="btn small" id="addStaff">＋ 担当者を追加</button>
   <div class="grid2 mt">
     <label class="span2">メールの件名<input name="mail_subject" value="${h(s.mail_subject)}"></label>
-    <label class="span2">メールの本文<textarea name="mail_body" rows="14" class="mono">${h(s.mail_body)}</textarea>
+    <label class="span2">メールの本文<textarea name="mail_body" rows="14">${h(s.mail_body)}</textarea>
       <small>差し込める項目：{client} 宛名（法人名＋御中）、{item} 件名から月を外したもの（例：薬局消耗品）、{contact} ご担当者、{number} 請求書番号、{title} 件名、{amount} 金額、{due} 期限、{url} 請求書リンク、{issuer} 自社名、{issuer_tel}、{issuer_email}</small></label>
   </div>
 </section>
@@ -109,7 +109,7 @@ export function settingsPage() {
       <option value="date"${s.number_style !== 'prefix' ? ' selected' : ''}>発行日＋通し番号（例：20261102-15）</option>
       <option value="prefix"${s.number_style === 'prefix' ? ' selected' : ''}>頭の文字＋年月＋番号（例：INV-202611-001）</option>
     </select></label>
-    <label>番号の頭につける文字<input name="number_prefix" value="${h(s.number_prefix)}" class="mono"><small>「頭の文字＋年月＋番号」のときに使います</small></label>
+    <label>番号の頭につける文字<input name="number_prefix" value="${h(s.number_prefix)}"><small>「頭の文字＋年月＋番号」のときに使います</small></label>
     <label>お支払期限<select name="due_days">
       ${Object.entries({ 0: '翌月末', 7: '発行日から7日後', 14: '発行日から14日後', 30: '発行日から30日後', 60: '発行日から60日後' }).map(([k, l]) => `<option value="${k}"${String(s.due_days) === k ? ' selected' : ''}>${l}</option>`).join('')}
     </select><small>手で請求書を作るときの初期値です。CBMの明細と固定の請求は、いつも翌月末になります。</small></label>
@@ -161,7 +161,7 @@ ${store.backend.kind !== 'firestore' ? `
       const tb = root.querySelector('#permTable tbody'), canRoles = store.can('roles');
       const me = String((store.backend.userEmail && store.backend.userEmail()) || '').toLowerCase();
       const permRow = (email, v, isNew) => `<tr>
-        <td><input type="email" class="mono" data-p="email" value="${h(email)}" placeholder="name@example.com" style="min-width:210px"${canRoles && isNew ? '' : ' readonly'}></td>
+        <td><input type="email" data-p="email" value="${h(email)}" placeholder="name@example.com" style="min-width:210px"${canRoles && isNew ? '' : ' readonly'}></td>
         <td><input type="text" data-p="name" value="${h(v.name || '')}" style="min-width:110px"${canRoles ? '' : ' readonly'}></td>
         ${PERMS.map((x) => `<td style="text-align:center"><input type="checkbox" data-p="${x[0]}"${v[x[0]] === true ? ' checked' : ''}${canRoles ? '' : ' disabled'}></td>`).join('')}
         <td class="r">${canRoles && email !== me ? '<button type="button" class="btn small" data-perm-del>外す</button>' : ''}</td></tr>`;

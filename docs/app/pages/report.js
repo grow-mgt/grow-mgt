@@ -149,7 +149,7 @@ export function reportPage() {
 ${showProfit ? '<p class="small muted mt">※「仕入」は、CBMはCBMからの請求（年次集計と同じ金額・税込）、ほかの事業は下の「仕入を入力する」で入れた金額（税込）です。「粗利」は 売上（税込）− 仕入（税込）、「利益率」は 粗利 ÷ 売上 です。売上か仕入のどちらかがまだない月は「-」にして、年度合計の粗利にも入れていません。</p>' : ''}
 ${canInput ? `
 <details class="card purchase-in" id="purchaseBox"${purchaseOpen ? ' open' : ''}>
-  <summary><b>仕入・費用を入力する</b> <span class="muted small">${bid ? h(store.bizOf(bid).name) + '・月ごとの金額（税込）。入れると、上の表に仕入・粗利・純利益が出ます' : 'GROW共通・どの事業にも分けない毎月の固定費（経営指導料など）。最終利益から引きます'}</span></summary>
+  <summary><b>仕入・費用を入力する</b> <span class="muted small">${bid ? h(store.bizOf(bid).name) + '・月ごとの金額（税込）。入れると、上の表に仕入・粗利・純利益が出ます' : ''}</span></summary>
   <form id="purchaseForm">
     ${bid ? `    <h3 class="pin-h">仕入（税込）</h3>
     <div class="purchase-grid">${months.map((m) => `<label>${m.slice(0, 4)}年${mLabel(m)}<input type="text" inputmode="numeric" name="p_${m}" value="${(purchases[bid] || {})[m] ? nf((purchases[bid] || {})[m]) : ''}" placeholder="0"></label>`).join('')}</div>
