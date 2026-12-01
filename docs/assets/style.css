@@ -567,3 +567,6 @@ table.list td.neg { color: #c0392b; }
 table.list tr.total td { font-weight: 700; border-top: 2px solid #d5d9e0; }
 .card-filters select, .card-filters input:not([type=checkbox]) { width: auto; flex: 0 0 auto; }
 .card-filters label.check { margin: 0; width: auto; }
+.pin-h { font-size: 13px; margin: 18px 0 2px; }
+table.fixed-in { margin-top: 6px; max-width: 760px; }
+table.fixed-in input { width: 100%; }
