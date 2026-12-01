@@ -6,7 +6,7 @@ import { h, yen, nf, toIntOrNull, isEmail, nowUtc } from '../util.js';
 import { flash, showFlash, confirmBox } from '../ui.js';
 import { exportCsv, mailCsv } from '../export.js';
 
-const FIELDS = ['name', 'corp_name', 'group_name', 'honorific', 'contact', 'representative', 'email', 'cc', 'postal', 'address', 'payer_kana', 'pay_method', 'memo'];
+const FIELDS = ['name', 'corp_name', 'group_name', 'honorific', 'contact', 'representative', 'email', 'cc', 'postal', 'address', 'payer_kana', 'pay_method', 'submit_label', 'submit_url', 'memo'];
 // 支払い方法（取引先ごと）
 const PAY_METHODS = ['銀行振込', '口座振替（ロボペイ）'];
 // 参照元スプレッドシートで管理する項目（スプレッドシートから来た取引先では、アプリでは変えない）
@@ -133,6 +133,8 @@ export function clientEditPage(arg) {
     <label>郵便番号<input name="postal" value="${h(c.postal)}" placeholder="123-4567"${ro}></label>
     <label>住所<input name="address" value="${h(c.address)}"${ro}></label>
     <label>支払い方法<select name="pay_method"><option value="">（未設定）</option>${PAY_METHODS.concat(c.pay_method && !PAY_METHODS.includes(c.pay_method) ? [c.pay_method] : []).map((o) => `<option${c.pay_method === o ? ' selected' : ''}>${o}</option>`).join('')}</select><small>お客様の支払い方。ロボペイは口座振替です。</small></label>
+    <label>請求書の提出先（サービスの名前）<input name="submit_label" value="${h(c.submit_label || '')}" placeholder="例：BillOne"><small>請求書のPDFを、先方の指定するサービスに添付して出す取引先だけ入れます。</small></label>
+    <label>提出先を開くアドレス（URL）<input type="url" name="submit_url" value="${h(c.submit_url || '')}" placeholder="https://…"><small>入れておくと、請求書の画面に「◯◯を開く」ボタンが出ます。</small></label>
     <label class="span2">振込名義（カナ）
       <input name="payer_kana" value="${h(c.payer_kana)}" placeholder="カ）マルマルヤツキヨク">
       <small>通帳に表示される名義です。入金照合で使います。複数ある場合はカンマ区切り。</small>
@@ -193,6 +195,7 @@ ${c.id ? '<div class="danger-zone"><button class="btn danger small" id="delClien
         e.preventDefault();
         const v = {};
         for (const f of FIELDS) v[f] = (lk && SHEET_FIELDS.includes(f)) ? String(c[f] || '') : String(form[f].value || '').trim();
+        if (v.submit_url && !/^https?:\/\//i.test(v.submit_url)) { showFlash('提出先のアドレスは、https:// から始まる形で入れてください。', 'err'); return; }
         const nb = Number(form.business_id.value);
         v.business_id = store.db.businesses.some((b) => b.id === nb) ? nb : (state.biz || store.businesses()[0].id);
         if (v.name === '') { showFlash('取引先名を入力してください。', 'err'); return; }

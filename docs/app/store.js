@@ -116,7 +116,7 @@ export const store = {
     const v = this.invoice(id); if (!v) return null;
     const c = this.client(v.client_id) || {};
     return { ...v, client_name: c.name || '（取引先なし）', honorific: c.honorific || '', contact: c.contact || '', client_email: c.email || '', client_cc: c.cc || '',
-      client_postal: c.postal || '', client_address: c.address || '', payer_kana: c.payer_kana || '', corp_name: c.corp_name || '', client_rep: c.representative || '', merge_items: Number(c.merge_items) === 1 ? 1 : 0 };
+      client_postal: c.postal || '', client_address: c.address || '', payer_kana: c.payer_kana || '', submit_label: c.submit_label || '', submit_url: c.submit_url || '', corp_name: c.corp_name || '', client_rep: c.representative || '', merge_items: Number(c.merge_items) === 1 ? 1 : 0 };
   },
 
   /* ---- 書く ---- */

@@ -36,6 +36,7 @@ export function detailPage(id) {
   <div class="btns">
     <a class="btn" href="#edit-${id}">編集</a>
     <a class="btn" href="#print-${id}">PDFで保存</a>
+    ${inv.submit_label && /^https?:\/\//i.test(inv.submit_url) ? `<a class="btn submit-to" href="${h(inv.submit_url)}" target="_blank" rel="noopener" title="PDFで保存してから、${h(inv.submit_label)}に添付します">${h(inv.submit_label)}を開く ↗</a>` : (inv.submit_label ? `<span class="badge b-opened" title="この取引先は、請求書を${h(inv.submit_label)}に添付して提出します">${h(inv.submit_label)}で提出</span>` : '')}
     <a class="btn" href="#copy-${id}">複製して新規</a>
   </div>
 </div>
