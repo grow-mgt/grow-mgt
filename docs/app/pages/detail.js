@@ -40,7 +40,7 @@ export function detailPage(id) {
       const gUrl = store.setting('submit_url'), gLabel = store.setting('submit_label') || 'BillOne';
       const url = /^https?:\/\//i.test(inv.submit_url) ? inv.submit_url : (/^https?:\/\//i.test(gUrl) ? gUrl : '');
       const label = inv.submit_label || gLabel;
-      if (url) return `<a class="btn submit-to" href="${h(url)}" target="_blank" rel="noopener" title="PDFで保存してから、${h(label)}に添付します">${h(label)}を開く ↗</a>`;
+      if (url) return `<a class="btn submit-to" href="${h(url)}" target="_blank" rel="noopener" title="PDFで保存してから、${h(label)}に添付します">${h(label)}を開く</a>`;
       return inv.submit_label ? `<span class="badge b-opened" title="この取引先は、請求書を${h(inv.submit_label)}に添付して提出します">${h(inv.submit_label)}で提出</span>` : '';
     })()}
     <a class="btn" href="#copy-${id}">複製して新規</a>
