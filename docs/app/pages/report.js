@@ -75,7 +75,9 @@ export function reportPage() {
   const pd = {};
   for (const b of bizList) {
     if (basis !== 'target') continue;
-    const cost = b.id === 1 ? buildKanri(fy).totalTax : months.map((m) => Number((purchases[b.id] || {})[m]) || 0);
+    // CBMは年次集計（卸先別の管理表）の金額。管理表に明細のない月は、手で入れた月の合計（税込）を使う
+    const kan = b.id === 1 ? buildKanri(fy).totalTax : null;
+    const cost = months.map((m, i) => (kan && kan[i]) || Number((purchases[b.id] || {})[m]) || 0);
     const sl = rowOf(sales, b.id);
     // カタログ代など（仕入とは別に払うもの）と、毎月の固定費。固定費は、始まりの月から今月までを数える
     const extra = months.map((m) => Number((extraCost[b.id] || {})[m]) || 0);
