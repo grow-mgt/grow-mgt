@@ -7,6 +7,7 @@ import { bizShares, targetMonth, profitOf } from '../logic.js';
 import { buildKanri } from '../kanri-logic.js';
 
 const sel = { fy: 0, basis: 'target' };
+let purchaseOpen = false;
 const pad = (n) => String(n).padStart(2, '0');
 
 export function reportPage() {
@@ -59,16 +60,40 @@ export function reportPage() {
   const cells = (row) => row.map((v) => `<td class="r${v ? '' : ' zero'}">${v ? nf(v) : '-'}</td>`).join('');
   const mainWord = basis === 'paid' ? '入金額' : '売上（税込）';
   // CBMの仕入（CBMからの請求・税込）と粗利。対象月で集計しているときだけ出す
-  const showProfit = basis === 'target' && bizList.some((b) => b.id === 1);
-  const cost = showProfit ? buildKanri(fy).totalTax : months.map(() => 0);
-  const cbmSales = rowOf(sales, 1);
-  const prof = months.map((_, i) => profitOf(cbmSales[i], cost[i]));
-  const profYear = profitOf(sum(cbmSales.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => cbmSales[i] > 0)));
+  // CBM以外の事業の仕入は、月ごとの金額（税込）を手で入れる（設定に保存）
+  let purchases = {};
+  try { purchases = JSON.parse(store.setting('purchases') || '{}') || {}; } catch (e) { purchases = {}; }
+  const pd = {};
+  for (const b of bizList) {
+    if (basis !== 'target') continue;
+    const cost = b.id === 1 ? buildKanri(fy).totalTax : months.map((m) => Number((purchases[b.id] || {})[m]) || 0);
+    if (!cost.some((v) => v)) continue;
+    const sl = rowOf(sales, b.id);
+    pd[b.id] = { cost, prof: months.map((_, i) => profitOf(sl[i], cost[i])), year: profitOf(sum(sl.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => sl[i] > 0))) };
+  }
+  // カードの経費（カード明細で仕分けたもの。利用月で数える。0 は GROW共通、-1 は経費にしない）
+  const card = {}; let cardTodo = 0;
+  for (const r of store.db.cardTx || []) {
+    const m = String(r.d).slice(0, 7); if (!inMonths.has(m) || r.n === '前回分口座振替金額') continue;
+    if (r.biz == null) { cardTodo += r.a; continue; }
+    if (r.biz === -1) continue;
+    (card[r.biz] = card[r.biz] || {})[m] = ((card[r.biz] || {})[m] || 0) + r.a;
+  }
+  const cardRow = (id) => months.map((m) => (card[id] || {})[m] || 0);
+  const hasCard = Object.keys(card).length > 0;
+  // GROW全体の最終利益：売上（税込）− 仕入（税込）− カード経費（事業ごと＋GROW共通）
+  const allBiz = store.businesses();
+  const costAll = months.map((_, i) => allBiz.reduce((a, b) => a + (pd[b.id] ? pd[b.id].cost[i] : 0), 0));
+  const cardAll = months.map((m) => Object.values(card).reduce((a, row) => a + (row[m] || 0), 0));
+  const finalRow = months.map((_, i) => tot[i] - costAll[i] - cardAll[i]);
+  const showFinal = !bid && basis === 'target' && (hasCard || Object.keys(pd).length > 0);
+  const showProfit = Object.keys(pd).length > 0;
+  const canInput = basis === 'target' && bid && bid !== 1;
   const pct = (v) => (v == null ? '-' : v.toFixed(1) + '%');
-  const profitRows = () => `
+  const profitRows = (id) => { const { cost, prof, year: profYear } = pd[id]; return `
       <tr class="r-sub"><td></td><td class="small muted">仕入（税込）</td>${cells(cost)}<td class="r b">${nf(sum(cost))}</td></tr>
       <tr class="r-sub"><td></td><td class="small muted">粗利（税込）</td>${prof.map((x) => `<td class="r${x.profit == null ? ' zero' : (x.profit < 0 ? ' warn' : '')}">${x.profit == null ? '-' : nf(x.profit)}</td>`).join('')}<td class="r b">${profYear.profit == null ? '-' : nf(profYear.profit)}</td></tr>
-      <tr class="r-sub"><td></td><td class="small muted">利益率</td>${prof.map((x) => `<td class="r${x.rate == null ? ' zero' : ''}">${pct(x.rate)}</td>`).join('')}<td class="r b">${pct(profYear.rate)}</td></tr>`;
+      <tr class="r-sub"><td></td><td class="small muted">利益率</td>${prof.map((x) => `<td class="r${x.rate == null ? ' zero' : ''}">${pct(x.rate)}</td>`).join('')}<td class="r b">${pct(profYear.rate)}</td></tr>`; };
 
   const html = `
 <div class="head-row">
@@ -107,14 +132,29 @@ export function reportPage() {
         <td>${i === 0 ? `<a href="#report" data-rbiz="${b.id}">${h(b.name)}</a>` : ''}</td>
         <td class="small muted">${ln}</td>${cells(row)}<td class="r b">${nf(sum(row))}</td>
       </tr>`).join('')
-      + (showProfit && b.id === 1 ? profitRows() : '')
+      + (pd[b.id] ? profitRows(b.id) : '')
+      + (basis === 'target' && card[b.id] ? `<tr class="r-sub"><td></td><td class="small muted">カード経費</td>${cells(cardRow(b.id))}<td class="r b">${nf(sum(cardRow(b.id)))}</td></tr>` : '')
       + (basis !== 'paid' ? `<tr class="r-sub"><td></td><td class="small muted">いまの未入金</td><td colspan="12"></td><td class="r ${unpaidNow[b.id] ? 'warn' : ''}">${nf(unpaidNow[b.id] || 0)}</td></tr>` : '');
   }).join('')}
   ${bizList.length > 1 ? `<tr class="r-total"><td>GROW合計</td><td class="small">${mainWord}</td>${tot.map((v) => `<td class="r">${v ? nf(v) : '-'}</td>`).join('')}<td class="r">${nf(sum(tot))}</td></tr>` : ''}
+  ${showFinal ? `
+  <tr class="r-sub"><td></td><td class="small muted">仕入の合計（税込）</td>${cells(costAll)}<td class="r b">${nf(sum(costAll))}</td></tr>
+  ${card[0] ? `<tr class="r-sub"><td></td><td class="small muted">カード経費（GROW共通）</td>${cells(cardRow(0))}<td class="r b">${nf(sum(cardRow(0)))}</td></tr>` : ''}
+  <tr class="r-sub"><td></td><td class="small muted">カード経費の合計</td>${cells(cardAll)}<td class="r b">${nf(sum(cardAll))}</td></tr>
+  <tr class="r-total"><td>最終利益</td><td class="small">売上 − 仕入 − カード経費</td>${finalRow.map((v, i) => `<td class="r${v < 0 ? ' warn' : ''}">${tot[i] || costAll[i] || cardAll[i] ? nf(v) : '-'}</td>`).join('')}<td class="r${sum(finalRow) < 0 ? ' warn' : ''}">${nf(sum(finalRow))}</td></tr>` : ''}
   </tbody>
 </table>
 </div>
-${showProfit ? '<p class="small muted mt">※CBMの「仕入」は、CBMからの請求（年次集計と同じ金額・税込）です。「粗利」は 売上（税込）− 仕入（税込）、「利益率」は 粗利 ÷ 売上 です。売上か仕入のどちらかがまだない月は「-」にして、年度合計の粗利にも入れていません。</p>' : ''}
+${showProfit ? '<p class="small muted mt">※「仕入」は、CBMはCBMからの請求（年次集計と同じ金額・税込）、ほかの事業は下の「仕入を入力する」で入れた金額（税込）です。「粗利」は 売上（税込）− 仕入（税込）、「利益率」は 粗利 ÷ 売上 です。売上か仕入のどちらかがまだない月は「-」にして、年度合計の粗利にも入れていません。</p>' : ''}
+${showFinal ? `<p class="small muted mt">※「最終利益」は、売上（税込）から、仕入（税込）と、カード明細で仕分けたカード経費（利用月・税込）を引いた金額です。人件費・家賃・振込で払った経費などは、まだ入っていません。${cardTodo ? `カード明細に未仕分けが ${nf(cardTodo)}円 あり、これは引いていません。` : ''}</p>` : ''}
+${canInput ? `
+<details class="card purchase-in" id="purchaseBox"${purchaseOpen ? ' open' : ''}>
+  <summary><b>仕入を入力する</b> <span class="muted small">${h(store.bizOf(bid).name)}・月ごとの仕入額（税込）。入れると、上の表に仕入・粗利・利益率が出ます</span></summary>
+  <form id="purchaseForm" class="purchase-grid">
+    ${months.map((m) => `<label>${m.slice(0, 4)}年${mLabel(m)}<input type="text" inputmode="numeric" name="p_${m}" value="${(purchases[bid] || {})[m] ? nf((purchases[bid] || {})[m]) : ''}" placeholder="0"></label>`).join('')}
+    <div class="actions"><button class="btn primary">仕入を保存する</button></div>
+  </form>
+</details>` : ''}
 ${noBreak && basis !== 'paid' ? `<p class="small muted mt">※invoyから取り込んだ請求書${noBreak}件は明細（消費税の内訳）がないので、「売上（税抜）」にも税込の金額で入っています。</p>` : ''}
 
 ${bid && clients.length ? `
@@ -134,7 +174,7 @@ ${bid && clients.length ? `
       if (basis !== 'paid') {
         const e = rowOf(ex, b.id); out.push([b.name, '売上（税抜）', ...e, sum(e)]);
         const p = rowOf(paid, b.id); out.push([b.name, '入金額', ...p, sum(p)]);
-        if (showProfit && b.id === 1) { out.push([b.name, '仕入（税込）', ...cost, sum(cost)]); out.push([b.name, '粗利', ...prof.map((x) => (x.profit == null ? '' : x.profit)), profYear.profit == null ? '' : profYear.profit]); out.push([b.name, '利益率（%）', ...prof.map((x) => (x.rate == null ? '' : x.rate.toFixed(1))), profYear.rate == null ? '' : profYear.rate.toFixed(1)]); }
+        if (pd[b.id]) { const { cost, prof, year: profYear } = pd[b.id]; out.push([b.name, '仕入（税込）', ...cost, sum(cost)]); out.push([b.name, '粗利', ...prof.map((x) => (x.profit == null ? '' : x.profit)), profYear.profit == null ? '' : profYear.profit]); out.push([b.name, '利益率（%）', ...prof.map((x) => (x.rate == null ? '' : x.rate.toFixed(1))), profYear.rate == null ? '' : profYear.rate.toFixed(1)]); }
       }
     }
     for (const [name, row] of clients) out.push([store.bizOf(bid).name + '：' + name, mainWord, ...row, sum(row)]);
@@ -147,6 +187,18 @@ ${bid && clients.length ? `
       root.querySelectorAll('[data-fy]').forEach((b) => b.addEventListener('click', () => { sel.fy = Number(b.dataset.fy); go('report'); }));
       root.querySelectorAll('[data-basis]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); sel.basis = a.dataset.basis; go('report'); }));
       root.querySelectorAll('[data-rbiz]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const f = state.filter, q = state.q; setBiz(a.dataset.rbiz); state.filter = f; state.q = q; go('report'); }));
+      const pf = root.querySelector('#purchaseForm');
+      if (pf) {
+        root.querySelector('#purchaseBox').addEventListener('toggle', (e) => { purchaseOpen = e.target.open; });
+        pf.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const cur = { ...(purchases[bid] || {}) };
+          for (const m of months) { const v = parseInt(String(pf['p_' + m].value).replace(/[^\d-]/g, ''), 10) || 0; if (v) cur[m] = v; else delete cur[m]; }
+          const next = { ...purchases, [bid]: cur };
+          try { await store.saveSettings({ purchases: JSON.stringify(next) }); showFlash('仕入を保存しました。'); go('report'); }
+          catch (err) { showFlash(err.message || '保存できませんでした。', 'err'); }
+        });
+      }
       root.querySelector('#csvOut').addEventListener('click', async () => {
         if (!store.canExport()) { showFlash('CSVを書き出す権限がありません。必要なときは、権限のある人に頼んでください。', 'err'); return; }
         const t = table();

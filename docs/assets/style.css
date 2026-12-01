@@ -546,3 +546,24 @@ main:has(.save-bar) { padding-bottom: 84px; }
 .q-list .pick-item { white-space: nowrap; }
 .q-list .pick-item small { flex: 0 1 auto; min-width: 0; }
 @media (max-width: 640px) { .q-wrap { display: block; width: 100%; margin: 6px 0 0; } .q-wrap input[type=search] { margin: 0; } .q-list { left: 0; right: 0; min-width: 0; width: auto; max-width: none; } .q-list .pick-item { overflow: hidden; } }
+
+/* 月次集計：仕入の入力 */
+.purchase-in { margin-top: 16px; }
+.purchase-in summary { cursor: pointer; }
+.purchase-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 12px; margin-top: 12px; }
+.purchase-grid label { font-size: 12px; color: var(--muted); }
+.purchase-grid input { width: 100%; margin-top: 3px; text-align: right; }
+.purchase-grid .actions { grid-column: 1 / -1; margin: 4px 0 0; }
+@media (max-width: 640px) { .purchase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* カード明細 */
+.card-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 10px; }
+.card-filters select, .card-filters input:not([type=checkbox]) { padding: 6px 8px; border: 1px solid #cfd4dc; border-radius: 6px; font-size: 13px; }
+.card-filters #fQ { width: 180px; }
+table.cards select.bizsel { padding: 4px 6px; border: 1px solid #cfd4dc; border-radius: 6px; font-size: 12px; max-width: 150px; }
+table.cards select.bizsel.todo { background: #fff8e6; border-color: #eda100; }
+table.list td.warn { color: #b45309; font-weight: 600; }
+table.list td.neg { color: #c0392b; }
+table.list tr.total td { font-weight: 700; border-top: 2px solid #d5d9e0; }
+.card-filters select, .card-filters input:not([type=checkbox]) { width: auto; flex: 0 0 auto; }
+.card-filters label.check { margin: 0; width: auto; }

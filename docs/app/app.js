@@ -13,6 +13,7 @@ import { cbmPage } from './pages/cbm.js';
 import { kanriPage } from './pages/kanri.js';
 import { fixedPage } from './pages/fixed.js';
 import { paymentsPage } from './pages/payments.js';
+import { cardsPage } from './pages/cards.js';
 import { reportPage } from './pages/report.js';
 import { settingsPage } from './pages/settings.js';
 import { catalogPage, catalogEditPage } from './pages/catalog.js';
@@ -26,7 +27,7 @@ function header(active, bizTabs) {
   const cur = bid ? store.bizOf(bid) : null;
   const rec = cur && isReconcile(cur);
   // 上のメニューは、どの事業を開いていても同じ並びにする（押すたびに項目が増えたり減ったりしないように）
-  const nav = [['list', '請求書'], ['clients', '取引先'], ['products', '商品・単価'], ['payments', '入金照合'], ['report', '月次集計'], ['kanri', '年次集計'], ['catalog', '商品データ格納庫'], ['settings', '設定']];
+  const nav = [['list', '請求書'], ['clients', '取引先'], ['products', '商品・単価'], ['payments', '入金照合'], ['cards', 'カード明細'], ['report', '月次集計'], ['kanri', '年次集計'], ['catalog', '商品データ格納庫'], ['settings', '設定']];
   let html = `<header class="top"><a class="brand" href="#list">GROW 請求・入金管理</a><nav>`;
   for (const [k, label] of nav) html += `<a href="#${k === 'products' ? 'matrix' : k}"${k === active ? ' class="on"' : ''}>${label}</a>`; // 「商品・単価」は、販売単価の画面から開く
   if (store.backend.kind === 'firestore') html += `<a href="#" class="logout" id="logoutLink" title="${h(store.backend.userEmail())}">ログアウト</a>`;
@@ -70,6 +71,7 @@ function render() {
   else if (route === 'kanri') page = kanriPage();
   else if (route === 'fixed') page = fixedPage();
   else if (route === 'payments') page = paymentsPage();
+  else if (route === 'cards') page = cardsPage();
   else if (route === 'report') page = reportPage();
   else if (route === 'settings') page = settingsPage();
   else if (route === 'expect') page = expectPage();

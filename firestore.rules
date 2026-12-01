@@ -39,6 +39,8 @@ service cloud.firestore {
     match /clientPrices/{id} { allow read: if signedIn(); allow write: if can('edit'); }
     match /recurring/{id}    { allow read: if signedIn(); allow write: if can('edit'); }
     match /cbmPacks/{id}     { allow read: if signedIn(); allow write: if can('edit'); }
+    // カード明細（200件ずつの束）：「登録・変更」
+    match /cardPacks/{id}    { allow read: if signedIn(); allow write: if can('edit'); }
 
     // 事業（振込先の口座を含む）：「設定の変更」
     match /businesses/{id} { allow read: if signedIn(); allow write: if can('settings'); }

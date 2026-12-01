@@ -82,6 +82,9 @@ export class FirestoreBackend {
     const ps = await getDocs(collection(this.fs, 'cbmPacks'));
     this.packCount = ps.size;
     out.cbmLines = ps.docs.map((d) => d.data()).sort((a, b) => a.n - b.n).flatMap((p) => p.lines || []);
+    // カード明細（200件ずつにまとめて置く）。まだ置き場所の準備ができていないときは、空として扱う
+    try { const cs = await getDocs(collection(this.fs, 'cardPacks')); this.cardPackCount = cs.size; out.cardTx = cs.docs.map((d) => d.data()).sort((a, b) => a.n - b.n).flatMap((p) => p.rows || []); }
+    catch (e) { this.cardPackCount = 0; out.cardTx = []; }
     return out;
   }
   // まだ何も入っていないか（最初のデータの取り込みが必要か）
@@ -98,6 +101,13 @@ export class FirestoreBackend {
       for (const p of list) await setDoc(doc(this.fs, 'cbmPacks', 'p' + p.n), plain(p));
       for (let k = list.length; k < this.packCount; k++) await deleteDoc(doc(this.fs, 'cbmPacks', 'p' + k));
       this.packCount = list.length; return;
+    }
+    if (col === 'cardTx') { // カード明細は200件ずつ。id に束の番号の並びが来たら、その束だけ書き直す
+      const all = db.cardTx, total = Math.ceil(all.length / 200);
+      const which = Array.isArray(id) ? id : Array.from({ length: total }, (_, k) => k);
+      for (const k of which) if (k < total) await setDoc(doc(this.fs, 'cardPacks', 'c' + k), plain({ n: k, rows: all.slice(k * 200, (k + 1) * 200) }));
+      if (!Array.isArray(id)) { for (let k = total; k < (this.cardPackCount || 0); k++) await deleteDoc(doc(this.fs, 'cardPacks', 'c' + k)); this.cardPackCount = total; }
+      return;
     }
     await setDoc(doc(this.fs, col, String(id)), plain(data));
   }

@@ -6,7 +6,9 @@ import { h, yen, nf, toIntOrNull, isEmail, nowUtc } from '../util.js';
 import { flash, showFlash, confirmBox } from '../ui.js';
 import { exportCsv, mailCsv } from '../export.js';
 
-const FIELDS = ['name', 'corp_name', 'group_name', 'honorific', 'contact', 'representative', 'email', 'cc', 'postal', 'address', 'payer_kana', 'memo'];
+const FIELDS = ['name', 'corp_name', 'group_name', 'honorific', 'contact', 'representative', 'email', 'cc', 'postal', 'address', 'payer_kana', 'pay_method', 'memo'];
+// 支払い方法（取引先ごと）
+const PAY_METHODS = ['銀行振込', '口座振替（ロボペイ）'];
 // 参照元スプレッドシートで管理する項目（スプレッドシートから来た取引先では、アプリでは変えない）
 const SHEET_FIELDS = ['name', 'corp_name', 'contact', 'representative', 'email', 'postal', 'address'];
 const RATES = [[10, '10%'], [8, '8%'], [0, '対象外']];
@@ -41,7 +43,7 @@ export function clientsPage() {
 ${!rows.length ? '<div class="empty">取引先はまだありません。</div>' : `
 <div class="table-wrap">
 <table class="list">
-  <thead><tr><th>取引先名</th>${!bid ? '<th>事業</th>' : ''}${bid ? '<th>グループ</th>' : ''}<th>ご担当者</th><th>メール</th><th>振込名義</th>${bid ? '<th class="r">請求書</th><th class="r">未入金</th>' : ''}</tr></thead>
+  <thead><tr><th>取引先名</th>${!bid ? '<th>事業</th>' : ''}${bid ? '<th>グループ</th>' : ''}<th>ご担当者</th><th>メール</th><th>支払い方法</th><th>振込名義</th>${bid ? '<th class="r">請求書</th><th class="r">未入金</th>' : ''}</tr></thead>
   <tbody id="clientRows">
   ${rows.map((r) => { const s = stat(r); return `
     <tr data-id="${r.id}">
@@ -50,6 +52,7 @@ ${!rows.length ? '<div class="empty">取引先はまだありません。</div>'
       ${bid ? `<td class="small muted">${h(r.group_name)}</td>` : ''}
       <td>${h(r.contact)}</td>
       <td class="small">${h(r.email)}</td>
+      <td class="small">${h(r.pay_method || '')}</td>
       <td class="small mono">${h(r.payer_kana)}</td>
       ${bid ? `<td class="r">${s.cnt}</td><td class="r">${s.unpaid ? yen(s.unpaid) : ''}</td>` : ''}
     </tr>`; }).join('')}
@@ -63,8 +66,8 @@ ${!rows.length ? '<div class="empty">取引先はまだありません。</div>'
       if (tb) tb.addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr'); if (tr) go('client-' + tr.dataset.id); });
       // 顧客情報・単価表をCSVにする
       const bizName = (id) => (store.bizOf(id) || {}).name || '';
-      const infoTable = () => [['事業', '取引先名', '敬称', '法人名', 'グループ', 'ご担当者', '代表者', 'メール', 'CC', '郵便番号', '住所', '振込名義（カナ）', '請求方法', '単価の決め方', '月額固定', 'メモ']].concat(rows.map((c) => [
-        bizName(c.business_id), c.name, c.honorific || '', c.corp_name || '', c.group_name || '', c.contact || '', c.representative || '', c.email || '', c.cc || '', c.postal || '', c.address || '', c.payer_kana || '',
+      const infoTable = () => [['事業', '取引先名', '敬称', '法人名', 'グループ', 'ご担当者', '代表者', 'メール', 'CC', '郵便番号', '住所', '支払い方法', '振込名義（カナ）', '請求方法', '単価の決め方', '月額固定', 'メモ']].concat(rows.map((c) => [
+        bizName(c.business_id), c.name, c.honorific || '', c.corp_name || '', c.group_name || '', c.contact || '', c.representative || '', c.email || '', c.cc || '', c.postal || '', c.address || '', c.pay_method || '', c.payer_kana || '',
         c.billing_method || '', ruleLabel(c) || '標準単価', store.db.recurring.filter((x) => x.client_id === c.id).map((x) => x.name + ' ' + nf(x.price) + '円').join('／'), c.memo || '']));
       const priceTable = () => {
         const out = [['取引先名', '商品', '単位', 'この取引先の単価（税抜）', '標準単価', '仕入単価']];
@@ -129,6 +132,7 @@ export function clientEditPage(arg) {
     <label>CC（カンマ区切り）<input name="cc" value="${h(c.cc)}"></label>
     <label>郵便番号<input name="postal" value="${h(c.postal)}" placeholder="123-4567"${ro}></label>
     <label>住所<input name="address" value="${h(c.address)}"${ro}></label>
+    <label>支払い方法<select name="pay_method"><option value="">（未設定）</option>${PAY_METHODS.concat(c.pay_method && !PAY_METHODS.includes(c.pay_method) ? [c.pay_method] : []).map((o) => `<option${c.pay_method === o ? ' selected' : ''}>${o}</option>`).join('')}</select><small>お客様の支払い方。ロボペイは口座振替です。</small></label>
     <label class="span2">振込名義（カナ）
       <input name="payer_kana" value="${h(c.payer_kana)}" placeholder="カ）マルマルヤツキヨク">
       <small>通帳に表示される名義です。入金照合で使います。複数ある場合はカンマ区切り。</small>

@@ -63,6 +63,7 @@ export class ArtifactBackend {
 
   async put(db, col, id, data) {
     if (col === 'settings') { await retry(() => this.ref('settings', 'main').set({ values: plain(db.settings) })); return; }
+    if (col === 'cardTx') return; // カード明細は、プレビューには保存しない（画面を開いている間だけ）
     if (col === 'cbmLines') { // 明細の控えは、100行ずつにまとめて置き直す
       const lines = db.cbmLines; let n = 0;
       for (; n * CHUNK < lines.length; n++) await retry(() => this.ref('cbmPacks', 'p' + n).set(plain({ n, lines: lines.slice(n * CHUNK, (n + 1) * CHUNK) })));
