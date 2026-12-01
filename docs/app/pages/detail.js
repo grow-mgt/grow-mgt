@@ -36,7 +36,13 @@ export function detailPage(id) {
   <div class="btns">
     <a class="btn" href="#edit-${id}">編集</a>
     <a class="btn" href="#print-${id}">PDFで保存</a>
-    ${inv.submit_label && /^https?:\/\//i.test(inv.submit_url) ? `<a class="btn submit-to" href="${h(inv.submit_url)}" target="_blank" rel="noopener" title="PDFで保存してから、${h(inv.submit_label)}に添付します">${h(inv.submit_label)}を開く ↗</a>` : (inv.submit_label ? `<span class="badge b-opened" title="この取引先は、請求書を${h(inv.submit_label)}に添付して提出します">${h(inv.submit_label)}で提出</span>` : '')}
+    ${(() => { // 請求書の提出先（BillOneなど）。設定に入れたアドレスは全取引先に、取引先ごとに入れたアドレスはその取引先に出す
+      const gUrl = store.setting('submit_url'), gLabel = store.setting('submit_label') || 'BillOne';
+      const url = /^https?:\/\//i.test(inv.submit_url) ? inv.submit_url : (/^https?:\/\//i.test(gUrl) ? gUrl : '');
+      const label = inv.submit_label || gLabel;
+      if (url) return `<a class="btn submit-to" href="${h(url)}" target="_blank" rel="noopener" title="PDFで保存してから、${h(label)}に添付します">${h(label)}を開く ↗</a>`;
+      return inv.submit_label ? `<span class="badge b-opened" title="この取引先は、請求書を${h(inv.submit_label)}に添付して提出します">${h(inv.submit_label)}で提出</span>` : '';
+    })()}
     <a class="btn" href="#copy-${id}">複製して新規</a>
   </div>
 </div>

@@ -18,7 +18,7 @@ const NEW_PERSON = { name: '', edit: true, send: true, del: true, settings: true
 let previewPeople = { 'tantou@example.com': { ...NEW_PERSON, name: '担当者（例）' }, 'zeirishi@example.com': { name: '税理士（例）', edit: false, send: false, del: false, settings: false, export: false, backup: false, roles: false } };
 import { flash, showFlash } from '../ui.js';
 
-const KEYS = ['company', 'representative', 'postal', 'address', 'tel', 'fax', 'email', 'reg_no', 'bank', 'seal_image', 'number_style', 'due_days', 'number_prefix', 'mail_subject', 'mail_body'];
+const KEYS = ['company', 'representative', 'postal', 'address', 'tel', 'fax', 'email', 'reg_no', 'bank', 'seal_image', 'number_style', 'due_days', 'number_prefix', 'mail_subject', 'mail_body', 'submit_label', 'submit_url'];
 const toHalf = (s) => String(s).replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
 
 // 担当者（メールの差し出し人）。設定の中に [{name, email}] の形で持つ
@@ -113,6 +113,8 @@ export function settingsPage() {
     <label>お支払期限<select name="due_days">
       ${Object.entries({ 0: '翌月末', 7: '発行日から7日後', 14: '発行日から14日後', 30: '発行日から30日後', 60: '発行日から60日後' }).map(([k, l]) => `<option value="${k}"${String(s.due_days) === k ? ' selected' : ''}>${l}</option>`).join('')}
     </select><small>手で請求書を作るときの初期値です。CBMの明細と固定の請求は、いつも翌月末になります。</small></label>
+    <label>請求書の提出サービスの名前<input name="submit_label" value="${h(s.submit_label || 'BillOne')}" placeholder="BillOne"><small>請求書の画面に「◯◯を開く」ボタンとして出ます。</small></label>
+    <label>提出サービスを開くアドレス（URL）<input type="url" name="submit_url" value="${h(s.submit_url || '')}" placeholder="https://…"><small>入れると、すべての請求書の画面にボタンが出ます。空にすると出ません。</small></label>
   </div>
 </section>
   <div class="actions save-bar"><span class="hint">事業・発行元の情報・メール送信・請求書の初期値を、まとめて保存します。</span><button class="btn primary">保存</button></div>
