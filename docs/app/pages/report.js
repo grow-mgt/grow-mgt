@@ -89,29 +89,8 @@ export function reportPage() {
     const net = months.map((_, i) => (sl[i] || cost[i] || extra[i] || fixedSum[i] ? sl[i] - cost[i] - extra[i] - fixedSum[i] : null));
     pd[b.id] = { cost, extra, fixed, fixedSum, hasNet, net, sl, prof: months.map((_, i) => profitOf(sl[i], cost[i])), year: profitOf(sum(sl.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => sl[i] > 0))) };
   }
-  // カードの経費（カード明細で仕分けたもの。利用月で数える。0 は GROW共通、-1 は経費にしない）
-  const card = {}; let cardTodo = 0;
-  for (const r of store.db.cardTx || []) {
-    const m = String(r.d).slice(0, 7); if (!inMonths.has(m) || r.n === '前回分口座振替金額') continue;
-    if (r.biz == null) { cardTodo += r.a; continue; }
-    if (r.biz === -1) continue;
-    (card[r.biz] = card[r.biz] || {})[m] = ((card[r.biz] || {})[m] || 0) + r.a;
-  }
-  const cardRow = (id) => months.map((m) => (card[id] || {})[m] || 0);
-  const hasCard = Object.keys(card).length > 0;
-  // GROW全体の最終利益：売上（税込）− 仕入（税込）− カード経費（事業ごと＋GROW共通）
-  const allBiz = store.businesses();
-  const costAll = months.map((_, i) => allBiz.reduce((a, b) => a + (pd[b.id] ? pd[b.id].cost[i] : 0), 0));
-  const cardAll = months.map((m) => Object.values(card).reduce((a, row) => a + (row[m] || 0), 0));
-  const fixRows = (list) => (Array.isArray(list) ? list : []).filter((f) => f && f.name && Number(f.amount))
-    .map((f) => ({ name: f.name, row: months.map((m) => (m >= (f.from || '0000-00') && (!f.to || m <= f.to) && m <= td.slice(0, 7) ? Number(f.amount) : 0)) }));
-  const commonFixed = fixRows(fixedCosts[0]);
-  const commonAll = months.map((_, i) => commonFixed.reduce((a, f) => a + f.row[i], 0));
-  const otherAll = months.map((_, i) => allBiz.reduce((a, b) => a + (pd[b.id] ? pd[b.id].extra[i] + pd[b.id].fixedSum[i] : 0), 0));
-  const finalRow = months.map((_, i) => tot[i] - costAll[i] - otherAll[i] - commonAll[i] - cardAll[i]);
-  const showFinal = !bid && basis === 'target' && (hasCard || commonFixed.length > 0 || Object.keys(pd).length > 0);
   const showProfit = Object.keys(pd).length > 0;
-  const canInput = basis === 'target' && bid !== 1; // GROW全体（bid 0）では、どの事業にも分けない固定費だけを入れる
+  const canInput = basis === 'target' && bid && bid !== 1;
   const pct = (v) => (v == null ? '-' : v.toFixed(1) + '%');
   const netRows = (id) => { const d = pd[id]; if (!d.hasNet) return ''; const nsum = sum(d.net.map((v) => v || 0)), ssum = sum(d.sl); return `
       ${d.extra.some((v) => v) ? `<tr class="r-sub"><td></td><td class="small muted">その他の費用</td>${cells(d.extra)}<td class="r b">${nf(sum(d.extra))}</td></tr>` : ''}
@@ -161,22 +140,13 @@ export function reportPage() {
         <td class="small muted">${ln}</td>${cells(row)}<td class="r b">${nf(sum(row))}</td>
       </tr>`).join('')
       + (pd[b.id] ? profitRows(b.id) + netRows(b.id) : '')
-      + (basis === 'target' && card[b.id] ? `<tr class="r-sub"><td></td><td class="small muted">カード経費</td>${cells(cardRow(b.id))}<td class="r b">${nf(sum(cardRow(b.id)))}</td></tr>` : '')
       + (basis !== 'paid' ? `<tr class="r-sub"><td></td><td class="small muted">いまの未入金</td><td colspan="12"></td><td class="r ${unpaidNow[b.id] ? 'warn' : ''}">${nf(unpaidNow[b.id] || 0)}</td></tr>` : '');
   }).join('')}
   ${bizList.length > 1 ? `<tr class="r-total"><td>GROW合計</td><td class="small">${mainWord}</td>${tot.map((v) => `<td class="r">${v ? nf(v) : '-'}</td>`).join('')}<td class="r">${nf(sum(tot))}</td></tr>` : ''}
-  ${showFinal ? `
-  <tr class="r-sub"><td></td><td class="small muted">仕入の合計（税込）</td>${cells(costAll)}<td class="r b">${nf(sum(costAll))}</td></tr>
-  ${otherAll.some((v) => v) ? `<tr class="r-sub"><td></td><td class="small muted">その他の費用・固定費の合計</td>${cells(otherAll)}<td class="r b">${nf(sum(otherAll))}</td></tr>` : ''}
-  ${commonFixed.map((f) => `<tr class="r-sub"><td></td><td class="small muted">${h(f.name)}（GROW共通）</td>${cells(f.row)}<td class="r b">${nf(sum(f.row))}</td></tr>`).join('')}
-  ${card[0] ? `<tr class="r-sub"><td></td><td class="small muted">カード経費（GROW共通）</td>${cells(cardRow(0))}<td class="r b">${nf(sum(cardRow(0)))}</td></tr>` : ''}
-  <tr class="r-sub"><td></td><td class="small muted">カード経費の合計</td>${cells(cardAll)}<td class="r b">${nf(sum(cardAll))}</td></tr>
-  <tr class="r-total"><td>最終利益</td><td class="small">売上 − 仕入 − 固定費など − カード経費</td>${finalRow.map((v, i) => `<td class="r${v < 0 ? ' warn' : ''}">${tot[i] || costAll[i] || otherAll[i] || commonAll[i] || cardAll[i] ? nf(v) : '-'}</td>`).join('')}<td class="r${sum(finalRow) < 0 ? ' warn' : ''}">${nf(sum(finalRow))}</td></tr>` : ''}
   </tbody>
 </table>
 </div>
 ${showProfit ? '<p class="small muted mt">※「仕入」は、CBMはCBMからの請求（年次集計と同じ金額・税込）、ほかの事業は下の「仕入を入力する」で入れた金額（税込）です。「粗利」は 売上（税込）− 仕入（税込）、「利益率」は 粗利 ÷ 売上 です。売上か仕入のどちらかがまだない月は「-」にして、年度合計の粗利にも入れていません。</p>' : ''}
-${showFinal ? `<p class="small muted mt">※「最終利益」は、売上（税込）から、仕入（税込）、各事業のその他の費用（カタログ代など）・毎月の固定費、カード明細で仕分けたカード経費（利用月・税込）を引いた金額です。人件費・家賃など、ここに入れていない経費は含みません。${cardTodo ? `カード明細に未仕分けが ${nf(cardTodo)}円 あり、これは引いていません。` : ''}</p>` : ''}
 ${canInput ? `
 <details class="card purchase-in" id="purchaseBox"${purchaseOpen ? ' open' : ''}>
   <summary><b>仕入・費用を入力する</b> <span class="muted small">${bid ? h(store.bizOf(bid).name) + '・月ごとの金額（税込）。入れると、上の表に仕入・粗利・純利益が出ます' : 'GROW共通・どの事業にも分けない毎月の固定費（経営指導料など）。最終利益から引きます'}</span></summary>

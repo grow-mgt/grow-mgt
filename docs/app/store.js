@@ -55,7 +55,7 @@ export const store = {
     this.isPreview = this.backend.kind !== 'firestore'; // 本番（Firestore）以外では、メールを実際には送らない
     this.durable = this.backend.kind !== 'preview';     // 入力したデータが、ブラウザを閉じても残るか
     this.db = await this.backend.load();
-    for (const k of ['businesses', 'clients', 'products', 'clientPrices', 'recurring', 'cbmLines', 'invoices', 'catalog', 'cardTx']) this.db[k] = this.db[k] || [];
+    for (const k of ['businesses', 'clients', 'products', 'clientPrices', 'recurring', 'cbmLines', 'invoices', 'catalog']) this.db[k] = this.db[k] || [];
     this.db.settings = this.db.settings || {};
     if (!(this.can('edit') && this.can('settings'))) return; // 下の「最初の1回だけの直し」は、設定を変えられる人が開いたときだけ行う
     await this.splitCbmConsul();
@@ -165,28 +165,6 @@ export const store = {
     const i = this.db.businesses.findIndex((x) => x.id === b.id);
     if (i >= 0) this.db.businesses[i] = b; else this.db.businesses.push(b);
     await this.backend.put(this.db, 'businesses', b.id, b);
-  },
-  // カード明細：読み込んだ明細を足す
-  async addCards(list) {
-    this.guard();
-    this.db.cardTx.push(...list);
-    await this.backend.put(this.db, 'cardTx', null, null);
-  },
-  // カード明細の事業（biz）か勘定科目（acct）を決める。同じ店でまだ決めていない明細にも入れ、次回のために覚えておく。戻り値は変えた件数
-  async setCardField(id, field, value, shopKey) {
-    this.guard();
-    const row = this.db.cardTx.find((r) => r.id === id); if (!row) return 0;
-    const key = shopKey(row.n); let n = 0; const touched = new Set();
-    const empty = (r) => (field === 'acct' ? !r.acct : r.biz == null);
-    const has = field === 'acct' ? value !== '' : value != null;
-    this.db.cardTx.forEach((r, i) => { if (r.id === id || (has && empty(r) && r.n !== '前回分口座振替金額' && shopKey(r.n) === key)) { r[field] = value; n++; touched.add(Math.floor(i / 200)); } });
-    await this.backend.put(this.db, 'cardTx', [...touched], null);
-    let rules = {}; try { rules = JSON.parse(this.setting('card_rules') || '{}') || {}; } catch (e) { rules = {}; }
-    const cur = rules[key] != null && typeof rules[key] === 'object' ? rules[key] : { b: rules[key] == null ? null : rules[key], a: '' };
-    if (field === 'acct') cur.a = value; else cur.b = value;
-    rules[key] = cur;
-    await this.saveSettings({ card_rules: JSON.stringify(rules) });
-    return n;
   },
   async saveClient(c) {
     this.guard();
