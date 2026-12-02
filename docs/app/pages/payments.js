@@ -7,8 +7,10 @@ import { flash, showFlash } from '../ui.js';
 import { decodeBytes, parseCsv } from '../csv.js';
 
 // 読み込み中のCSV（消し込みが終わるまで覚えておく）
-const work = { rows: null, biz: 0, name: '', step: 'upload', matches: null };
-const reset = () => Object.assign(work, { rows: null, biz: 0, name: '', step: 'upload', matches: null });
+const work = { rows: null, biz: 0, name: '', step: 'upload', matches: null, mode: 'csv' };
+const reset = () => Object.assign(work, { rows: null, biz: 0, name: '', step: 'upload', matches: null, mode: 'csv' });
+// マネーフォワードから貼り付けた文字（口座が違う事業のタブでも、貼り直さずに使えるよう覚えておく）
+let lastPaste = '';
 
 /* ---------- 便利関数 ---------- */
 const toHalf = (s) => String(s).replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
@@ -40,6 +42,28 @@ async function sha1(text) {
 }
 const cut = (s, n) => { const a = [...String(s)]; return a.length > n ? a.slice(0, n).join('') + '…' : a.join(''); };
 
+/* ---------- マネーフォワードの「明細一覧」から貼り付けた文字を読む ---------- */
+// 画面をそのままコピーした文字から、日付・内容・金額・口座を拾う（区切りがタブでも改行でも読めるよう、順番に探す）
+export function parseMfPaste(text) {
+  const tok = String(text).split(/[\t\r\n]+/).map((x) => x.trim()).filter((x) => x !== '');
+  const out = [];
+  for (let i = 0; i < tok.length; i++) {
+    const d = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(tok[i]);
+    if (!d) continue;
+    let name = '', amount = null, acct = '';
+    for (let j = i + 1; j < Math.min(tok.length, i + 8); j++) {
+      const t = tok[j];
+      if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(t)) break;
+      if (amount === null && /^-?[\d,]+円$/.test(t)) { amount = parseInt(t.replace(/[^\d-]/g, ''), 10) || 0; continue; }
+      if (amount === null) { name = name ? name + ' ' + t : t; continue; }
+      const a = /(\d{7})\s*$/.exec(t); if (a && /普通|当座|支店|銀行|金庫/.test(t)) { acct = a[1]; break; }
+    }
+    if (amount === null) continue;
+    out.push({ date: `${d[1]}-${pad(d[2])}-${pad(d[3])}`, name: name.replace(/^(振込|入金|出金|振替)\s+/, ''), amount, acct });
+  }
+  return out;
+}
+
 /* ---------- 突き合わせ ---------- */
 // 同じ銀行口座を使っている事業（例：CBM・コンサル・その他）。口座が同じなら、まとめて請求書を探す
 const bankKey = (b) => toHalf(String((b && b.bank) || '')).replace(/\s+/gu, '');
@@ -54,6 +78,9 @@ async function buildMatches(PB) {
     .map((v) => { const c = store.client(v.client_id) || {}; return { ...v, client_name: c.name || '', payer_kana: c.payer_kana || '' }; })
     .sort((a, b) => (a.due_date > b.due_date ? 1 : a.due_date < b.due_date ? -1 : 0));
   const doneSet = new Set(store.db.invoices.flatMap((v) => (v.payments || []).map((p) => p.row_hash).filter(Boolean)));
+  // 貼り付けのとき：同じ日・同じ金額の入金がすでに記録されていれば「取込済」にする（CSVで入れた分と二重にしない）
+  const mf = work.mode === 'mf';
+  const paidList = mf ? store.db.invoices.filter((v) => bizIds.has(v.business_id)).flatMap((v) => v.payments || []) : [];
   const matches = [], usedInv = new Set(), seen = new Map();
   const body = work.rows.slice(Math.max(0, parseInt(PB.csv_skip_rows, 10) || 0));
   for (let lineNo = 0; lineNo < body.length; lineNo++) {
@@ -90,7 +117,7 @@ async function buildMatches(PB) {
     }
     cands.sort((a, b) => b.score - a.score);
     const best = cands[0] || null;
-    const done = doneSet.has(hash);
+    const done = doneSet.has(hash) || (mf && paidList.some((p) => p.paid_date === date && (p.amount === amount || String(p.payer || '').replace(/[,，]/g, '').includes(String(amount)))));
     // 金額（または手数料差引の金額）と名義の両方が合うときだけ最初からチェック。名義違いは候補を選んだ状態で手で確認
     let auto = false;
     if (best && !done) { auto = best.score >= 75 && !usedInv.has(best.inv.id) && !(best.inv2 && usedInv.has(best.inv2.id)); if (auto) { usedInv.add(best.inv.id); if (best.inv2) usedInv.add(best.inv2.id); } }
@@ -113,7 +140,7 @@ ${state.biz === 0 ? `<div class="flash warn">銀行口座は事業ごとに分�
 ${String(PB.bank || '').trim() !== '' ? `<p class="muted small">この事業の口座：${h(String(PB.bank).replace(/\s+/gu, ' '))}　（この口座の入出金明細を読み込んでください）</p>` : ''}
 ${group.length > 1 ? `<p class="muted small">同じ口座を使っている事業（${h(group.map((b) => b.name).join('・'))}）の請求書を、まとめて探します。</p>` : ''}
 <ol class="wizard">
-  <li class="${step === 'upload' ? 'on' : 'done'}">1. CSVを選ぶ</li>
+  <li class="${step === 'upload' ? 'on' : 'done'}">1. 明細を入れる</li>
   <li class="${step === 'map' ? 'on' : (step === 'match' ? 'done' : '')}">2. 列を合わせる</li>
   <li class="${step === 'match' ? 'on' : ''}">3. 確認して消し込む</li>
 </ol>`;
@@ -125,7 +152,14 @@ ${group.length > 1 ? `<p class="muted small">同じ口座を使っている事�
     return {
       title: '入金照合', active: 'payments',
       html: top + `
+<form class="card form" id="mfForm">
+  <h2 style="margin-top:0">マネーフォワードから貼り付ける</h2>
+  <p>マネーフォワード クラウド会計の「データ連携」→「登録済一覧」→ 銀行の「明細一覧」を開き、画面を全部選んで（Ctrl＋A）コピーし（Ctrl＋C）、下の枠に貼り付けて（Ctrl＋V）ください。入金だけを拾って、請求書と照合します。</p>
+  <textarea name="mf" rows="5" placeholder="ここに貼り付けます">${h(lastPaste)}</textarea>
+  <div class="actions"><button class="btn primary">貼り付けた明細で照合する</button></div>
+</form>
 <form class="card form" id="csvForm">
+  <h2 style="margin-top:0">銀行のCSVから読み込む</h2>
   <p>ネットバンキングからダウンロードした入出金明細のCSVを選んでください。Shift_JISのままで大丈夫です。</p>
   <input type="file" name="csv" accept=".csv,.txt,text/csv" required>
   <div class="actions"><button class="btn primary">読み込む</button></div>
@@ -136,16 +170,34 @@ ${recent.length ? `
   <thead><tr><th>入金日</th><th>取引先</th><th>請求書</th><th class="r">金額</th><th>名義など</th><th>方法</th></tr></thead>
   ${recent.map((p) => `<tr style="cursor:default"><td>${h(slashDate(p.paid_date))}</td><td>${h(p.client_name)}</td>
     <td class="mono"><a href="#invoice-${p.iid}">${h(p.number)}</a></td><td class="r">${yen(p.amount)}</td>
-    <td class="small">${h(p.payer)}</td><td class="small muted">${p.source === 'csv' ? 'CSV' : '手入力'}</td></tr>`).join('')}
+    <td class="small">${h(p.payer)}</td><td class="small muted">${p.source === 'csv' ? 'CSV' : p.source === 'mf' ? 'マネーフォワード' : '手入力'}</td></tr>`).join('')}
 </table></div>` : ''}`,
       mount(root) {
+        root.querySelector('#mfForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const text = e.target.mf.value;
+          const all = parseMfPaste(text);
+          if (!all.length) { showFlash('明細が見つかりませんでした。マネーフォワードの「明細一覧」の画面を全部選んでコピーしてから、貼り付けてください。', 'err'); return; }
+          lastPaste = text;
+          // この事業の口座の分だけを使う（貼り付けた文字に口座の番号があるとき）
+          const mine = new Set(group.map((b) => (toHalf(String(b.bank || '')).match(/\d{7}/) || [''])[0]).filter(Boolean));
+          const hasAcct = all.some((r) => r.acct !== '');
+          const use = all.filter((r) => r.amount > 0 && (!hasAcct || mine.size === 0 || mine.has(r.acct)));
+          const other = all.filter((r) => r.amount > 0).length - use.length;
+          if (!use.length) { showFlash(`この事業の口座への入金は、貼り付けた明細の中にありませんでした${other ? '（ほかの口座の入金が' + other + '件あります。上のタブで事業を切り替えてください）' : ''}。`, 'warn'); return; }
+          const rows = [['日付', '内容', '入金額', '口座']].concat(use.map((r) => [r.date, r.name, String(r.amount), r.acct]));
+          Object.assign(work, { rows, biz: PB.id, name: 'マネーフォワードの明細', step: 'match', matches: null, mode: 'mf' });
+          work.matches = await buildMatches({ ...PB, csv_date_col: '0', csv_name_col: '1', csv_amount_col: '2', csv_skip_rows: '1' });
+          if (other) flash(`ほかの口座の入金が${other}件あります。この画面の消し込みが終わったら、上のタブで事業を切り替えて、もう一度「貼り付けた明細で照合する」を押してください（貼り直しは不要です）。`, 'warn');
+          go('payments');
+        });
         root.querySelector('#csvForm').addEventListener('submit', async (e) => {
           e.preventDefault();
           const file = e.target.csv.files[0];
           if (!file) { showFlash('CSVファイルを選んでください。', 'err'); return; }
           try {
             const rows = parseCsv(decodeBytes(await file.arrayBuffer()));
-            Object.assign(work, { rows, biz: PB.id, name: file.name, step: 'map', matches: null });
+            Object.assign(work, { rows, biz: PB.id, name: file.name, step: 'map', matches: null, mode: 'csv' });
             go('payments');
           } catch (err) { showFlash(err.message, 'err'); }
         });
@@ -198,7 +250,7 @@ ${recent.length ? `
   const label = (u) => h(u.number + ' ' + u.client_name + ' 残' + nf(u.total - u.paid_amount));
   return {
     title: '入金照合', active: 'payments',
-    html: top + (!matches.length ? `<div class="empty">入金の行が見つかりませんでした。<a href="#payments" id="backMap">列の設定</a>を見直してください。</div>` : `
+    html: top + (!matches.length ? `<div class="empty">入金の行が見つかりませんでした。<a href="#payments" id="backMap">${work.mode === 'mf' ? '最初の画面' : '列の設定'}</a>に戻ってやり直してください。</div>` : `
 <form id="applyForm">
   <p class="muted">チェックを付けた行を、選んだ請求書の入金として記録します。金額と名義が一致したものには最初からチェックが付いています。</p>
   <div class="table-wrap"><table class="list match">
@@ -222,10 +274,11 @@ ${recent.length ? `
       </tr>`).join('')}
     </tbody>
   </table></div>
-  <div class="actions"><button type="button" class="btn" id="backMap">列の設定に戻る</button><button class="btn primary">チェックした入金を消し込む</button></div>
+  <div class="actions"><button type="button" class="btn" id="backMap">${work.mode === 'mf' ? 'やり直す' : '列の設定に戻る'}</button><button class="btn primary">チェックした入金を消し込む</button></div>
 </form>`),
     mount(root) {
-      root.querySelector('#backMap').addEventListener('click', (e) => { e.preventDefault(); work.step = 'map'; go('payments'); });
+      root.querySelector('#backMap').addEventListener('click', (e) => { e.preventDefault(); if (work.mode === 'mf') reset(); else work.step = 'map'; go('payments'); });
+      const src = work.mode === 'mf' ? 'mf' : 'csv', srcLabel = work.mode === 'mf' ? 'マネーフォワードの明細' : 'CSV';
       const f = root.querySelector('#applyForm'); if (!f) return;
       f.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -242,9 +295,9 @@ ${recent.length ? `
             if (!pair[1] || pair.reduce((a, v) => a + v.total - v.paid_amount, 0) !== m.amount) continue;
             for (const v of pair) {
               v.payments = v.payments || [];
-              v.payments.push({ id: store.newId(), paid_date: m.date, amount: v.total - v.paid_amount, payer: m.name + '（2通まとめて ' + yen(m.amount) + '）', source: 'csv', row_hash: m.hash, created_at: nowUtc() });
+              v.payments.push({ id: store.newId(), paid_date: m.date, amount: v.total - v.paid_amount, payer: m.name + '（2通まとめて ' + yen(m.amount) + '）', source: src, row_hash: m.hash, created_at: nowUtc() });
               refreshPaymentStatus(v);
-              store.logEvent(v, 'pay', '入金を照合（CSV・2通まとめて）：' + yen(m.amount) + ' ' + m.name + '（' + m.date + '）');
+              store.logEvent(v, 'pay', '入金を照合（' + srcLabel + '・2通まとめて）：' + yen(m.amount) + ' ' + m.name + '（' + m.date + '）');
               await store.saveInvoice(v);
             }
             allHashes.add(m.hash); n++; continue;
@@ -256,10 +309,10 @@ ${recent.length ? `
             if (remain > amount) { note += '（手数料差引 ' + yen(remain - amount) + '）'; amount = remain; }
           }
           inv.payments = inv.payments || [];
-          inv.payments.push({ id: store.newId(), paid_date: m.date, amount, payer: note, source: 'csv', row_hash: m.hash, created_at: nowUtc() });
+          inv.payments.push({ id: store.newId(), paid_date: m.date, amount, payer: note, source: src, row_hash: m.hash, created_at: nowUtc() });
           allHashes.add(m.hash);
           refreshPaymentStatus(inv);
-          store.logEvent(inv, 'pay', '入金を照合（CSV）：' + yen(m.amount) + ' ' + m.name + '（' + m.date + '）');
+          store.logEvent(inv, 'pay', '入金を照合（' + srcLabel + '）：' + yen(m.amount) + ' ' + m.name + '（' + m.date + '）');
           await store.saveInvoice(inv);
           n++;
         }
