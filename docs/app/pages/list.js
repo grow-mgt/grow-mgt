@@ -4,6 +4,7 @@ import { state, go, setFilter, once } from '../nav.js';
 import { needsCheck, isReconcile, statusOf, statusBadge, setInvoiceStatus, allowedStatuses, STATUS_LABELS } from '../logic.js';
 import { h, yen, today, slashDate, isYmd } from '../util.js';
 import { flash, showFlash, confirmBox, askDate } from '../ui.js';
+import { mountConsul } from '../consul.js';
 
 // ステータスを選ぶ小さなメニュー（画面のどこかを押したら閉じる）
 let menu = null;
@@ -101,6 +102,7 @@ export function listPage() {
   const qClients = store.db.clients.filter((c) => qIds.has(c.id)).sort((x, y) => x.name.localeCompare(y.name, 'ja'));
   const chips = rec ? { all: 'すべて', unpaid: '入金待ち', overdue: '期限超過', paid: '入金済' }
     : { all: 'すべて', unpaid: '未入金', overdue: '期限超過', draft: '下書き', sent: '送付済・開封済', paid: '入金済' };
+  if (bid === 5) html += '<div id="consulBox"></div>'; // コンサル：スプレッドシートからの請求の状況
   html += `<form class="filters" id="filters">
     ${Object.entries(chips).map(([k, label]) => `<a href="#list" data-f="${k}" class="chip${filter === k ? ' on' : ''}">${label}</a>`).join('')}
     <span class="q-wrap">
@@ -148,6 +150,7 @@ export function listPage() {
   return {
     title: bid ? word : 'GROW全体', active: 'list', html,
     mount(root) {
+      mountConsul(root.querySelector('#consulBox'));
       // 絞り込み・検索
       // 絞り込みを変えても、画面の位置が動かないようにする（ボタンの高さを覚えておく）
       const hold = () => { const el = root.querySelector('#filters'); once.keepTop = el ? el.getBoundingClientRect().top : null; };

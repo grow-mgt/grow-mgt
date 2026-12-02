@@ -59,6 +59,10 @@ export class FirestoreBackend {
 
   /* ---- ログイン ---- */
   // 今ログインしている人（いなければ null）。最初の1回は、前回のログインが残っているかの確認を待つ
+  // コンサルの請求：スプレッドシートを読んだ結果（サーバーが残す）と、今すぐ読みに行く
+  async consulStatus() { const d = await getDoc(doc(this.fs, 'meta', 'consulSheets')); return d.exists() ? d.data() : null; }
+  async consulRun() { return (await httpsCallable(this.fn, 'consulSheets')({})).data; }
+
   // 資料のファイル（PDFなど）を Firebase Storage に置き、開くためのURLを返す
   async uploadFile(file, folder) {
     const { getStorage, ref, uploadBytes, getDownloadURL } = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js');

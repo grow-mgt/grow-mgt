@@ -233,3 +233,136 @@ exports.backups = onCall(
     throw new HttpsError("invalid-argument", "操作が正しくありません。");
   }
 );
+
+/* ---------- コンサルの請求：取引先が数字を入れるスプレッドシートを読み、請求書の下書きを作る ---------- */
+// どのスプシを読むかは、設定（settings/main の consul_sheets）に入れておく。コードには書かない。
+// 形：[{ client_id, kind: "yushikai" | "beconnect" | "fulltize", spreadsheet_id, sheet }]（sheet の {year} は年に置き換わる）
+const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+const CONSUL_BIZ = 5;
+const pad2 = (n) => String(n).padStart(2, "0");
+const jstNow = () => new Date(Date.now() + 9 * 3600 * 1000);
+const num = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+const cellIs = (v, s) => String(v == null ? "" : v).replace(/\s/g, "") === s;
+
+async function readSheet(spreadsheetId, sheet) {
+  const { GoogleAuth } = require("google-auth-library");
+  const client = await new GoogleAuth({ scopes: [SHEETS_SCOPE] }).getClient();
+  const range = encodeURIComponent(`'${sheet}'!A1:Z60`);
+  const r = await client.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}?valueRenderOption=UNFORMATTED_VALUE` });
+  return (r.data && r.data.values) || [];
+}
+
+// 表から、その年・月の行を探して金額を出す。入力がまだなら filled:false
+function parseConsul(kind, rows, year, month) {
+  const at = (r, c) => (rows[r] ? rows[r][c] : undefined);
+  const label = month + "月";
+  if (kind === "yushikai") { // A列＝月、C・D列＝報酬、次の行のE列＝請求額の合計
+    const r = rows.findIndex((row) => cellIs(row[0], label));
+    if (r < 0) return { error: "月の行が見つかりません" };
+    const filled = num(at(r, 2)) + num(at(r, 3)) > 0;
+    const amount = Math.round(num(at(r + 1, 4)));
+    return { filled: filled && amount > 0, items: [{ name: "コンサルティング料", qty: 1, price: amount, tax_rate: 0 }], tax_mode: "exclude" };
+  }
+  const head = rows[0] || [];
+  const c0 = head.findIndex((v) => cellIs(v, year + "年度") || cellIs(v, year + "年"));
+  if (c0 < 0) return { error: year + "年の欄が見つかりません" };
+  const r = rows.findIndex((row) => cellIs(row[c0], label));
+  if (r < 0) return { error: "月の行が見つかりません" };
+  if (kind === "beconnect") { // 月の行＝報酬、次の行＝請求額（合計は3列右）
+    const amount = Math.round(num(at(r + 1, c0 + 3)));
+    return { filled: num(at(r, c0 + 2)) > 0 && amount > 0, items: [{ name: "コンサルティング料", qty: 1, price: amount, tax_rate: 0 }], tax_mode: "exclude" };
+  }
+  if (kind === "fulltize") { // 人数×単価（税込）
+    const g = num(at(r, c0 + 1)), e = num(at(r, c0 + 2));
+    const items = [{ name: "グランテージ聖", qty: g, price: 2000, tax_rate: 10 }, { name: "英乃里", qty: e, price: 800, tax_rate: 10 }].filter((x) => x.qty > 0);
+    return { filled: items.length > 0, items, tax_mode: "include" };
+  }
+  return { error: "表の種類が正しくありません" };
+}
+
+function totalsOf(items, mode) {
+  const byRate = {};
+  for (const it of items) byRate[it.tax_rate] = (byRate[it.tax_rate] || 0) + Math.round(it.qty * Math.trunc(it.price));
+  let subtotal = 0, tax = 0;
+  for (const k of Object.keys(byRate)) {
+    const rate = Number(k), sum = byRate[k];
+    const t = mode === "include" && rate > 0 ? Math.floor(sum * rate / (100 + rate)) : Math.floor(sum * rate / 100);
+    subtotal += mode === "include" && rate > 0 ? sum - t : sum; tax += t;
+  }
+  return { subtotal, tax, total: subtotal + tax };
+}
+
+// 前の月の分を読み、まだ無ければ下書きを作る。結果は meta/consulSheets に残す（アプリの画面に出す）
+async function runConsulSheets(by) {
+  const db = admin.firestore();
+  const values = await loadSettings();
+  let conf = [];
+  try { conf = JSON.parse(values.consul_sheets || "[]"); } catch (e) { conf = []; }
+  if (!Array.isArray(conf) || !conf.length) return { skipped: "スプレッドシートが未登録です。" };
+
+  const now = jstNow();
+  const today = now.toISOString().slice(0, 10);
+  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const year = prev.getUTCFullYear(), month = prev.getUTCMonth() + 1, ym = year + "-" + pad2(month);
+  const title = `コンサルティング料 ${month}月分`;
+  const due = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0)).toISOString().slice(0, 10); // 発行の翌月末
+  const stamp = now.toISOString().slice(0, 19).replace("T", " ");
+  const nowUtc = new Date().toISOString().slice(0, 19).replace("T", " ");
+
+  // 今日の日付で始まる請求書番号の続き
+  const d8 = today.replace(/-/g, "");
+  const sameDay = await db.collection("invoices").where("number", ">=", d8 + "-").where("number", "<", d8 + ".").get();
+  let seq = 0;
+  sameDay.forEach((doc) => { const m = /^\d{8}-(\d+)$/.exec(doc.data().number || ""); if (m) seq = Math.max(seq, Number(m[1])); });
+
+  const result = {};
+  for (const c of conf) {
+    const key = String(c.client_id);
+    try {
+      const ref = `consul:${c.client_id}:${ym}`;
+      const mine = await db.collection("invoices").where("client_id", "==", Number(c.client_id)).get();
+      const exists = mine.docs.map((x) => x.data()).find((v) => v.source_ref === ref || (v.title === title && String(v.issue_date || "") >= ym + "-01"));
+      if (exists) { result[key] = { state: "exists", number: exists.number, total: exists.total, status: exists.status }; continue; }
+      const rows = await readSheet(c.spreadsheet_id, String(c.sheet || "").replace("{year}", String(year)));
+      const p = parseConsul(c.kind, rows, year, month);
+      if (p.error) { result[key] = { state: "error", msg: p.error }; continue; }
+      if (!p.filled) { result[key] = { state: "empty" }; continue; }
+      const t = totalsOf(p.items, p.tax_mode);
+      const id = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+      seq += 1;
+      const inv = {
+        id, number: `${d8}-${seq}`, client_id: Number(c.client_id), business_id: CONSUL_BIZ, title, issue_date: today, due_date: due, notes: "",
+        withholding: 0, withholding_amount: 0, tax_mode: p.tax_mode, subtotal: t.subtotal, tax: t.tax, total: t.total,
+        items: p.items.map((it, i) => ({ id: id + 1 + i, name: it.name, qty: it.qty, price: it.price, amount: Math.round(it.qty * it.price), tax_rate: it.tax_rate, unit: "", item_date: "", ship_to: "", product_id: null })),
+        token: require("crypto").randomBytes(20).toString("hex"), status: "draft", incomplete: 0,
+        sent_at: null, opened_at: null, open_count: 0, paid_at: null, paid_amount: 0, payments: [],
+        events: [{ id: id + 50, type: "create", detail: `スプレッドシートから下書きを作成（${month}月分）`, created_at: nowUtc }],
+        source_ref: ref, created_at: nowUtc, updated_at: nowUtc,
+      };
+      await db.doc("invoices/" + id).set(inv);
+      result[key] = { state: "created", number: inv.number, total: inv.total, status: "draft" };
+    } catch (e) {
+      console.error("consulSheets", key, e);
+      result[key] = { state: "error", msg: "読み取れませんでした（共有の設定を確かめてください）" };
+    }
+  }
+  const out = { ym, month, checked_at: stamp, by, result };
+  await db.doc("meta/consulSheets").set(out);
+  return out;
+}
+
+// 毎月21日から月末まで、毎朝9時5分に読みに行く（入力がまだの取引先は、次の日にまた読む）
+exports.consulSheetsDaily = onSchedule(
+  { schedule: "5 9 21-31 * *", timeZone: "Asia/Tokyo", region: "asia-northeast1", timeoutSeconds: 120, retryCount: 1 },
+  async () => { await runConsulSheets("自動（毎朝9時）"); }
+);
+
+// アプリから：今すぐ読みに行く
+exports.consulSheets = onCall(
+  { region: "asia-northeast1", maxInstances: 2, timeoutSeconds: 120 },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "ログインが必要です。");
+    if (!(await can(request.auth, "edit"))) throw new HttpsError("permission-denied", "請求書を作る権限がありません。");
+    return runConsulSheets(request.auth.token.email || "アプリから");
+  }
+);
