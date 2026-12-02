@@ -351,9 +351,10 @@ async function runConsulSheets(by) {
   return out;
 }
 
-// 毎月21日から月末まで、毎朝9時5分に読みに行く（入力がまだの取引先は、次の日にまた読む）
+// 毎月10日から月末まで、毎朝9時5分に読みに行く（入力がまだの取引先は、次の日にまた読む）。
+// 先方の入力の期限は25日。26日からはアプリの画面に「催促しましょう」と出す（遅れて入力された分も拾えるよう、読むのは月末まで続ける）
 exports.consulSheetsDaily = onSchedule(
-  { schedule: "5 9 21-31 * *", timeZone: "Asia/Tokyo", region: "asia-northeast1", timeoutSeconds: 120, retryCount: 1 },
+  { schedule: "5 9 10-31 * *", timeZone: "Asia/Tokyo", region: "asia-northeast1", timeoutSeconds: 120, retryCount: 1 },
   async () => { await runConsulSheets("自動（毎朝9時）"); }
 );
 
