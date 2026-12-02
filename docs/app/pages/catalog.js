@@ -15,7 +15,11 @@ const DEFAULT_LINE = '{name}の資料をお送りします。\n{materials}';
 const isUrl = (s) => /^https?:\/\/\S+$/i.test(String(s).trim());
 const splitTags = (s) => [...new Set(String(s).split(/[,、\s　]+/u).map((t) => t.replace(/^[#＃]/, '').trim()).filter(Boolean))];
 const allTags = () => { const m = new Map(); for (const it of store.db.catalog) for (const t of it.tags || []) m.set(t, (m.get(t) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja')); };
-const materialsText = (it) => (it.materials || []).filter((m) => m.url).map((m) => (m.label ? m.label + '：' : '') + m.url).join('\n');
+// 文面に入れる一覧：「名前／URL」を1組ずつ、間を1行あけて並べる（資料 → HP → Instagram → TikTok）
+const materialsText = (it) => [
+  ...(it.materials || []).filter((m) => m.url).map((m) => (m.label || '資料') + '\n' + m.url),
+  ...[['HP', it.hp_url], ['Instagram', it.sns_instagram], ['TikTok', it.sns_tiktok]].filter(([, u]) => u).map(([k, u]) => k + '\n' + u),
+].join('\n\n');
 function fill(tpl, it, staffName) {
   const map = { '{name}': it.name, '{materials}': materialsText(it) || '（資料は準備中です）', '{issuer}': store.setting('company'), '{staff}': staffName || '' };
   let out = String(tpl);
@@ -62,7 +66,7 @@ ${!items.length ? `<div class="empty">${store.db.catalog.length ? '当てはま�
     ${it.memo ? `<p class="small" style="margin:0 0 8px;white-space:pre-wrap">${h(it.memo)}</p>` : ''}
     ${mats.length ? `<table class="mini">${mats.map((m) => `<tr><td style="width:30%">${h(m.label || '資料')}</td><td class="small"><a href="${h(m.url)}" target="_blank" rel="noopener">${h(m.url)}</a></td></tr>`).join('')}</table>`
       : '<p class="small warn-text" style="margin:0">資料のURLが未登録です。</p>'}
-    ${it.sns_instagram || it.sns_tiktok ? `<p class="small" style="margin:8px 0 0">SNS：${it.sns_instagram ? `<a class="chip" href="${h(it.sns_instagram)}" target="_blank" rel="noopener">Instagram</a> ` : ''}${it.sns_tiktok ? `<a class="chip" href="${h(it.sns_tiktok)}" target="_blank" rel="noopener">TikTok</a>` : ''}</p>` : ''}
+    ${it.hp_url || it.sns_instagram || it.sns_tiktok ? `<p class="small" style="margin:8px 0 0">HP・SNS：${it.hp_url ? `<a class="chip" href="${h(it.hp_url)}" target="_blank" rel="noopener">HP</a> ` : ''}${it.sns_instagram ? `<a class="chip" href="${h(it.sns_instagram)}" target="_blank" rel="noopener">Instagram</a> ` : ''}${it.sns_tiktok ? `<a class="chip" href="${h(it.sns_tiktok)}" target="_blank" rel="noopener">TikTok</a>` : ''}</p>` : ''}
     ${last ? `<details class="small" style="margin:8px 0 0"><summary class="muted" style="cursor:pointer">送った履歴（${(it.sends || []).length}件）　最後：${h(jdatetime(last.at))}　${h(last.to)}</summary>
       <table class="mini" style="margin-top:6px"><tr><th>日時</th><th>方法</th><th>宛先</th><th>送った人</th></tr>${[...(it.sends || [])].reverse().map((x) => `<tr><td>${h(jdatetime(x.at))}</td><td>${x.ch === 'line' ? 'LINE' : 'メール'}${x.simulated ? '（お試し）' : ''}</td><td>${h(x.to || '')}</td><td>${h(x.by || '')}</td></tr>`).join('')}</table></details>` : ''}
   </section>`; }).join('')}
@@ -172,9 +176,10 @@ export function catalogEditPage(arg) {
   <span class="small muted" id="matFileMsg" style="margin-left:8px"></span>
   <p class="small muted" style="margin:6px 0 0">アップロードしたPDF（20MBまで）は、URLを知っている人なら誰でも開けます。社外に出せない資料は入れないでください。</p>
 
-  <h2>SNS</h2>
-  <p class="small muted">この商品のSNSのページがあれば、URLを入れます。一覧からすぐ開けるようになります（メールやLINEの文面には入りません）。</p>
+  <h2>HP・SNS</h2>
+  <p class="small muted">この商品のホームページやSNSがあれば、URLを入れます。一覧からすぐ開けて、メールとLINEの文面にも資料の下に入ります。</p>
   <div class="grid2">
+    <label class="span2">HP（ホームページ）<input name="hp_url" value="${h(it.hp_url || '')}" placeholder="https://…"></label>
     <label>Instagram<input name="sns_instagram" value="${h(it.sns_instagram || '')}" placeholder="https://www.instagram.com/…"></label>
     <label>TikTok<input name="sns_tiktok" value="${h(it.sns_tiktok || '')}" placeholder="https://www.tiktok.com/@…"></label>
   </div>
@@ -227,8 +232,9 @@ ${isNew ? '' : '<div class="danger-zone"><button class="btn danger small" id="de
           materials.push({ label, url });
         }
         const sns_instagram = f.sns_instagram.value.trim(), sns_tiktok = f.sns_tiktok.value.trim();
-        for (const u of [sns_instagram, sns_tiktok]) if (u !== '' && !isUrl(u)) { showFlash('SNSのURLは「https://」から始まる形で入れてください：' + u, 'err'); return; }
-        const next = { ...it, id: it.id || store.newId(), name, tags: splitTags(f.tags.value), memo: f.memo.value.trim(), materials, sns_instagram, sns_tiktok,
+        const hp_url = f.hp_url.value.trim();
+        for (const u of [hp_url, sns_instagram, sns_tiktok]) if (u !== '' && !isUrl(u)) { showFlash('HP・SNSのURLは「https://」から始まる形で入れてください：' + u, 'err'); return; }
+        const next = { ...it, id: it.id || store.newId(), name, tags: splitTags(f.tags.value), memo: f.memo.value.trim(), materials, hp_url, sns_instagram, sns_tiktok,
           mail_subject: f.mail_subject.value.trim(), mail_body: f.mail_body.value.trim(), line_text: f.line_text.value.trim(), updated_at: nowUtc() };
         if (isNew) next.created_at = nowUtc();
         await store.saveCatalog(next);
