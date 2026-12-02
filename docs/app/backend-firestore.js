@@ -59,6 +59,15 @@ export class FirestoreBackend {
 
   /* ---- ログイン ---- */
   // 今ログインしている人（いなければ null）。最初の1回は、前回のログインが残っているかの確認を待つ
+  // 資料のファイル（PDFなど）を Firebase Storage に置き、開くためのURLを返す
+  async uploadFile(file, folder) {
+    const { getStorage, ref, uploadBytes, getDownloadURL } = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js');
+    const safe = String(file.name || 'file').replace(/[^\w.\-ぁ-んァ-ヶ一-龠ー]+/g, '_').slice(-80);
+    const r = ref(getStorage(this.app), `${folder}/${Date.now()}_${safe}`);
+    await uploadBytes(r, file, { contentType: file.type || 'application/pdf' });
+    return { url: await getDownloadURL(r) };
+  }
+
   currentUser() {
     return new Promise((resolve) => { const off = onAuthStateChanged(this.auth, (u) => { off(); resolve(u); }); });
   }

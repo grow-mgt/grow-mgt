@@ -62,7 +62,9 @@ ${!items.length ? `<div class="empty">${store.db.catalog.length ? '当てはま�
     ${it.memo ? `<p class="small" style="margin:0 0 8px;white-space:pre-wrap">${h(it.memo)}</p>` : ''}
     ${mats.length ? `<table class="mini">${mats.map((m) => `<tr><td style="width:30%">${h(m.label || '資料')}</td><td class="small"><a href="${h(m.url)}" target="_blank" rel="noopener">${h(m.url)}</a></td></tr>`).join('')}</table>`
       : '<p class="small warn-text" style="margin:0">資料のURLが未登録です。</p>'}
-    ${last ? `<p class="small muted" style="margin:8px 0 0">最後に送った日：${h(jdatetime(last.at))}　${h(last.to)}（${h(last.by)}）${(it.sends || []).length > 1 ? '　ほか' + ((it.sends || []).length - 1) + '回' : ''}</p>` : ''}
+    ${it.sns_instagram || it.sns_tiktok ? `<p class="small" style="margin:8px 0 0">SNS：${it.sns_instagram ? `<a class="chip" href="${h(it.sns_instagram)}" target="_blank" rel="noopener">Instagram</a> ` : ''}${it.sns_tiktok ? `<a class="chip" href="${h(it.sns_tiktok)}" target="_blank" rel="noopener">TikTok</a>` : ''}</p>` : ''}
+    ${last ? `<details class="small" style="margin:8px 0 0"><summary class="muted" style="cursor:pointer">送った履歴（${(it.sends || []).length}件）　最後：${h(jdatetime(last.at))}　${h(last.to)}</summary>
+      <table class="mini" style="margin-top:6px"><tr><th>日時</th><th>方法</th><th>宛先</th><th>送った人</th></tr>${[...(it.sends || [])].reverse().map((x) => `<tr><td>${h(jdatetime(x.at))}</td><td>${x.ch === 'line' ? 'LINE' : 'メール'}${x.simulated ? '（お試し）' : ''}</td><td>${h(x.to || '')}</td><td>${h(x.by || '')}</td></tr>`).join('')}</table></details>` : ''}
   </section>`; }).join('')}
 </div>`}
 <dialog id="catMail" style="border:0;border-radius:10px;padding:20px 22px;width:min(620px,94vw);box-shadow:0 10px 30px rgba(0,0,0,.25)"></dialog>`;
@@ -82,6 +84,12 @@ ${!items.length ? `<div class="empty">${store.db.catalog.length ? '当てはま�
           catch (err) { showFlash('コピーできませんでした。', 'err'); }
         });
         sec.querySelector('[data-act="mail"]').addEventListener('click', () => openMail(root, it, staff));
+        sec.querySelector('[data-act="line"]').addEventListener('click', () => {
+          const me = (store.backend.userEmail && store.backend.userEmail()) || '';
+          const who = (staff.find((x) => x.email === me) || {}).name || me;
+          it.sends = (it.sends || []).concat([{ at: nowUtc(), to: '（LINEで共有）', by: who, ch: 'line' }]).slice(-200);
+          store.saveCatalog(it).catch(() => { /* 記録できなくても送れる */ });
+        });
       });
     },
   };
@@ -120,7 +128,7 @@ function openMail(root, it, staff) {
     try {
       const r = await sendMail({ from, to, cc: '', subject: f.subject.value.trim(), body: f.body.value });
       try { localStorage.setItem('grow-mgt-sender', from); } catch (err) { /* 覚えられなくても送れる */ }
-      it.sends = (it.sends || []).concat([{ at: nowUtc(), to, by: f.from.selectedOptions[0].dataset.name || from, simulated: !!r.simulated }]).slice(-50);
+      it.sends = (it.sends || []).concat([{ at: nowUtc(), to, by: f.from.selectedOptions[0].dataset.name || from, ch: 'mail', simulated: !!r.simulated }]).slice(-200);
       await store.saveCatalog(it);
       dlg.close();
       flash(r.simulated ? 'プレビューのため、メールは実際には送っていません（送った記録だけ残しました）。' : '「' + it.name + '」の資料をメールで送りました。', r.simulated ? 'warn' : 'ok'); go('catalog');
@@ -160,6 +168,16 @@ export function catalogEditPage(arg) {
   </table>
   </div>
   <button type="button" class="btn small" id="addMat">＋ 資料を追加</button>
+  <label class="btn small" style="margin-left:6px;cursor:pointer">PDFをアップロード<input type="file" id="matFile" accept="application/pdf,.pdf,image/png,image/jpeg" hidden></label>
+  <span class="small muted" id="matFileMsg" style="margin-left:8px"></span>
+  <p class="small muted" style="margin:6px 0 0">アップロードしたPDF（20MBまで）は、URLを知っている人なら誰でも開けます。社外に出せない資料は入れないでください。</p>
+
+  <h2>SNS</h2>
+  <p class="small muted">この商品のSNSのページがあれば、URLを入れます。一覧からすぐ開けるようになります（メールやLINEの文面には入りません）。</p>
+  <div class="grid2">
+    <label>Instagram<input name="sns_instagram" value="${h(it.sns_instagram || '')}" placeholder="https://www.instagram.com/…"></label>
+    <label>TikTok<input name="sns_tiktok" value="${h(it.sns_tiktok || '')}" placeholder="https://www.tiktok.com/@…"></label>
+  </div>
 
   <h2>案内文</h2>
   <p class="small muted">空欄なら、決まった文面を使います。差し込める項目：{name} 商品名、{materials} 資料の一覧、{issuer} 自社名、{staff} 担当者名</p>
@@ -177,6 +195,23 @@ ${isNew ? '' : '<div class="danger-zone"><button class="btn danger small" id="de
     mount(root) {
       const f = root.querySelector('#catForm'), body = root.querySelector('#mats tbody');
       root.querySelector('#addMat').onclick = () => body.insertAdjacentHTML('beforeend', matRow({}));
+      const mf = root.querySelector('#matFile'), mmsg = root.querySelector('#matFileMsg');
+      mf.addEventListener('change', async () => {
+        const file = mf.files[0]; mf.value = '';
+        if (!file) return;
+        if (file.size > 20 * 1024 * 1024) { mmsg.textContent = '20MBを超えるファイルは入れられません。'; return; }
+        if (!store.backend.uploadFile) { mmsg.textContent = 'この画面ではアップロードできません。'; return; }
+        mmsg.textContent = 'アップロードしています…';
+        try {
+          const r = await store.backend.uploadFile(file, 'catalog');
+          const empty = [...body.rows].find((tr) => tr.querySelector('.mlabel').value.trim() === '' && tr.querySelector('.murl').value.trim() === '');
+          if (!empty) body.insertAdjacentHTML('beforeend', matRow({}));
+          const tr = empty || body.rows[body.rows.length - 1];
+          tr.querySelector('.mlabel').value = file.name.replace(/\.[^.]+$/, '');
+          tr.querySelector('.murl').value = r.url;
+          mmsg.textContent = r.simulated ? 'プレビューのため、ファイルは実際には保存していません（仮のURLを入れました）。' : 'アップロードしました。下の「保存」を押すと登録されます。';
+        } catch (err) { mmsg.textContent = 'アップロードできませんでした。' + (err && err.message ? '（' + err.message + '）' : ''); }
+      });
       body.addEventListener('click', (e) => { if (e.target.classList.contains('mdel')) { if (body.rows.length > 1) e.target.closest('tr').remove(); else e.target.closest('tr').querySelectorAll('input').forEach((i) => { i.value = ''; }); } });
       root.querySelectorAll('[data-add-tag]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const cur = splitTags(f.tags.value); if (!cur.includes(a.dataset.addTag)) cur.push(a.dataset.addTag); f.tags.value = cur.join(' '); }));
 
@@ -191,7 +226,9 @@ ${isNew ? '' : '<div class="danger-zone"><button class="btn danger small" id="de
           if (url !== '' && !isUrl(url)) { showFlash('資料のURLは「https://」から始まる形で入れてください：' + url, 'err'); return; }
           materials.push({ label, url });
         }
-        const next = { ...it, id: it.id || store.newId(), name, tags: splitTags(f.tags.value), memo: f.memo.value.trim(), materials,
+        const sns_instagram = f.sns_instagram.value.trim(), sns_tiktok = f.sns_tiktok.value.trim();
+        for (const u of [sns_instagram, sns_tiktok]) if (u !== '' && !isUrl(u)) { showFlash('SNSのURLは「https://」から始まる形で入れてください：' + u, 'err'); return; }
+        const next = { ...it, id: it.id || store.newId(), name, tags: splitTags(f.tags.value), memo: f.memo.value.trim(), materials, sns_instagram, sns_tiktok,
           mail_subject: f.mail_subject.value.trim(), mail_body: f.mail_body.value.trim(), line_text: f.line_text.value.trim(), updated_at: nowUtc() };
         if (isNew) next.created_at = nowUtc();
         await store.saveCatalog(next);

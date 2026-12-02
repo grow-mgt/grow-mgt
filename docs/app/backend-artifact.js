@@ -72,6 +72,8 @@ export class ArtifactBackend {
     await retry(() => this.ref(col, id).set(plain(data)));
   }
   async remove(db, col, id) { await retry(() => this.ref(col, id).delete()); }
+  // プレビューではファイルを保存しない（流れだけ確かめられるよう、仮のURLを返す）
+  async uploadFile(file) { return { url: 'https://example.com/preview-only/' + encodeURIComponent(file.name || 'file.pdf'), simulated: true }; }
 }
 
 // このプレビューにデータベースが付いていれば、それを使う
