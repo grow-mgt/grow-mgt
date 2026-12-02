@@ -39,7 +39,8 @@ export async function mountConsul(box) {
     const r = (st && st.result && st.result[String(c.client_id)]) || null;
     const name = (store.client(c.client_id) || {}).name || c.name || '（取引先なし）';
     const late = !!(r && r.state === 'empty' && st.ym && today() > deadlineOf(st.ym));
-    const [label, cls] = late ? ['期限切れ・催促しましょう', 'b-overdue'] : r ? (LABEL[r.state] || ['—', '']) : ['まだ読んでいません', ''];
+    const sentAt = r && r.reminded_at ? String(r.reminded_at).slice(5).replace('-', '/') : '';
+    const [label, cls] = late && sentAt ? ['期限切れ・催促メール送信済（' + sentAt + '）', 'b-overdue'] : late ? ['期限切れ・催促しましょう', 'b-overdue'] : r ? (LABEL[r.state] || ['—', '']) : ['まだ読んでいません', ''];
     const url = c.spreadsheet_id ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(c.spreadsheet_id)}/edit` : '';
     const inv = r && r.number ? store.db.invoices.find((v) => v.number === r.number && v.client_id === c.client_id) : null;
     return `<tr><td>${h(name)}</td>
@@ -55,7 +56,7 @@ export async function mountConsul(box) {
     </div>
     <p class="small muted" style="margin:0 0 8px">毎月10日から、毎朝9時に先方のスプレッドシートを読みます。入力が済んでいれば、前の月の分の請求書を「下書き」で作ります。内容を確かめてから送ってください。先方の入力の期限は25日です。過ぎても入力がないときは、催促の連絡をしてください。</p>
     <div class="table-wrap"><table class="mini"><tr><th>取引先</th><th>状況</th><th class="num">金額</th><th></th><th></th></tr>${rows}</table></div>
-    <p class="small muted" style="margin:8px 0 0">${st ? `最後に読んだ日時：${h(String(st.checked_at).slice(0, 16))}（${h(st.by || '')}）` : 'まだ一度も読んでいません。'}${simulated ? '　※プレビューの見本です（実際のスプレッドシートは読んでいません）' : ''}</p>
+    <p class="small muted" style="margin:8px 0 0">${st ? `最後に読んだ日時：${h(String(st.checked_at).slice(0, 16))}（${h(st.by || '')}）` : 'まだ一度も読んでいません。'}　／　催促メールの自動送信：${store.setting('consul_remind_auto') === '1' ? 'オン（26日の朝、未入力の先方へ1回送ります）' : 'オフ'}${simulated ? '　※プレビューの見本です（実際のスプレッドシートは読んでいません）' : ''}</p>
   </section>`;
   box.querySelectorAll('[data-remind]').forEach((b) => b.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(b.dataset.remind); b.textContent = 'コピーしました'; }

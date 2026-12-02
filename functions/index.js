@@ -293,7 +293,7 @@ function totalsOf(items, mode) {
 }
 
 // 前の月の分を読み、まだ無ければ下書きを作る。結果は meta/consulSheets に残す（アプリの画面に出す）
-async function runConsulSheets(by) {
+async function runConsulSheets(by, opt = {}) {
   const db = admin.firestore();
   const values = await loadSettings();
   let conf = [];
@@ -346,7 +346,34 @@ async function runConsulSheets(by) {
       result[key] = { state: "error", msg: "読み取れませんでした（共有の設定を確かめてください）" };
     }
   }
-  const out = { ym, month, checked_at: stamp, by, result };
+  // 催促メール：期限（25日）を過ぎても入力がない取引先へ、1回だけ自動で送る。
+  // 設定の consul_remind_auto が "1" のときだけ。毎朝の自動実行のときだけ（画面のボタンからは送らない）
+  const prevSnap = await db.doc("meta/consulSheets").get();
+  const reminded = prevSnap.exists && prevSnap.data().ym === ym ? prevSnap.data().reminded || {} : {};
+  if (opt.remind && values.consul_remind_auto === "1" && now.getUTCDate() >= 26) {
+    const staff = staffOf(values);
+    const from = isEmail(values.consul_remind_from) ? values.consul_remind_from : (staff[0] && staff[0].email) || "";
+    const company = String(values.company || "").trim();
+    for (const c of conf) {
+      const key = String(c.client_id);
+      if (!result[key] || result[key].state !== "empty" || reminded[key]) continue;
+      try {
+        const cs = await db.doc("clients/" + c.client_id).get();
+        const cl = cs.exists ? cs.data() : {};
+        const toList = splitList(cl.email).filter(isEmail), ccList = splitList(cl.cc).filter(isEmail);
+        if (!isEmail(from) || !toList.length) { result[key].remind = "no_email"; continue; }
+        const url = `https://docs.google.com/spreadsheets/d/${c.spreadsheet_id}/edit`;
+        const body = `${cl.name || ""}\n${cl.contact ? cl.contact + "\n" : ""}\nいつもお世話になっております。${company}です。\n${month}月分の数値のご入力がまだのようです。\nお手数ですが、下記のスプレッドシートへご入力をお願いいたします。\n\n${url}\n\n行き違いでご入力いただいておりましたら、ご容赦ください。\nどうぞよろしくお願いいたします。`;
+        const payload = { sender: company ? { email: from, name: company } : { email: from }, replyTo: { email: from }, to: toList.map((email) => ({ email })), subject: `${month}月分の数値ご入力のお願い`, textContent: body };
+        if (ccList.length) payload.cc = ccList.map((email) => ({ email }));
+        const res = await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST", headers: { "api-key": BREVO_API_KEY.value(), "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload) });
+        if (!res.ok) { console.error("consul remind brevo", key, res.status); result[key].remind = "failed"; continue; }
+        reminded[key] = today;
+      } catch (e) { console.error("consul remind", key, e); result[key].remind = "failed"; }
+    }
+  }
+  for (const key of Object.keys(reminded)) if (result[key]) result[key].reminded_at = reminded[key];
+  const out = { ym, month, checked_at: stamp, by, result, reminded };
   await db.doc("meta/consulSheets").set(out);
   return out;
 }
@@ -354,8 +381,8 @@ async function runConsulSheets(by) {
 // 毎月10日から月末まで、毎朝9時5分に読みに行く（入力がまだの取引先は、次の日にまた読む）。
 // 先方の入力の期限は25日。26日からはアプリの画面に「催促しましょう」と出す（遅れて入力された分も拾えるよう、読むのは月末まで続ける）
 exports.consulSheetsDaily = onSchedule(
-  { schedule: "5 9 10-31 * *", timeZone: "Asia/Tokyo", region: "asia-northeast1", timeoutSeconds: 120, retryCount: 1 },
-  async () => { await runConsulSheets("自動（毎朝9時）"); }
+  { schedule: "5 9 10-31 * *", timeZone: "Asia/Tokyo", region: "asia-northeast1", timeoutSeconds: 120, retryCount: 0, secrets: [BREVO_API_KEY] },
+  async () => { await runConsulSheets("自動（毎朝9時）", { remind: true }); }
 );
 
 // アプリから：今すぐ読みに行く
