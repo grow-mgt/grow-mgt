@@ -140,8 +140,9 @@ export async function parseCbmPdfs(files) {
   }
   if (!lines.length) throw new Error('明細の行を見つけられませんでした。CBMの請求書のPDFか確かめてください。');
   const sum = lines.reduce((a, l) => a + l.qty * l.cost, 0);
-  // どの明細にも結び付かなかった備考は「全体の備考」として、その月の請求書すべてで確認してもらう
-  for (const [mk, v] of Object.entries(marks)) if (!v.used) general.push(v.text);
+  // 「※1」などの印が付いた備考は、その印の明細のためのもの。同じ印の明細が無いとき（前の月の備考の消し忘れなど）は、
+  // どの請求書にも付けず、読み込んだときに1回だけ知らせる（全部の請求書を「要確認」にしない）
+  const orphans = Object.entries(marks).filter(([, v]) => !v.used).map(([, v]) => v.text);
   const notes = lines.filter((l) => l.note).map((l) => `「${l.store}」の「${l.name}」：${l.note}`);
-  return { lines, month, invoiceNo, subtotal, sum, notes, general, remarks, warnings, files: docs.map((d) => d.name), pageOrder: reordered ? docs.map((d) => d.page) : null };
+  return { lines, month, invoiceNo, subtotal, sum, notes, general, remarks, warnings, orphans, files: docs.map((d) => d.name), pageOrder: reordered ? docs.map((d) => d.page) : null };
 }

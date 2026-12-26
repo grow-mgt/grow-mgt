@@ -89,6 +89,7 @@ ${tabs.length ? `
         Object.assign(work, { tab, lines: cbm.storedLines(tab), over: {} });
         flash(`「${tab}」をPDFから読み込みました（${res.lines.length}行・税抜 ${nf(res.sum)}円${res.subtotal === res.sum ? '・請求書の小計と一致' : ''}）。`
           + (res.pageOrder ? ` PDFのページが前後していたので、${res.pageOrder.join('→')}ページ目の順に読みました。` : '')
+          + (res.orphans && res.orphans.length ? ` 備考「${res.orphans.join('／')}」は、同じ印（※）の付いた明細が無かったので、どの請求書にも付けていません（前の月の備考が残っているだけなら、そのままで大丈夫です）。` : '')
           + (res.notes.length || res.general.length ? ' 請求書に備考があります。下の黄色の枠を確認してください。' : '')
           + (flagged ? ` 作成済の請求書${flagged}件に「備考あり・要確認」の印を付けました。` : '') + (added ? ` 明細にしかない商品を${added}件、商品に足しました。` : ''), problems.length || res.notes.length || res.general.length ? 'warn' : 'ok');
         go('cbm');
