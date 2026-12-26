@@ -16,14 +16,15 @@ const num = (s) => Number(half(s).replace(/[¥,\s]/g, ''));
 const isNum = (s) => /^[\d,]+$/.test(half(s).trim());
 const isYen = (s) => /^¥\s*[\d,]+$/.test(half(s).trim());
 
-/** 1つのPDFを、行ごとの「セルの並び」にする：[[セル, セル, …], …]（上から順） */
+/** 1つのPDFを、ページごとに、行ごとの「セルの並び」にする：[ページ][[セル, セル, …], …]（上から順） */
 async function pdfRows(buf) {
   const pdfjs = await loadPdfjs();
   let doc;
   try { doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise; }
   catch (e) { throw new Error('PDFを開けませんでした。ファイルが壊れていないか確かめてください。'); }
-  const out = [];
+  const pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
+    const out = [];
     const page = await doc.getPage(p);
     const items = (await page.getTextContent()).items.filter((it) => it.str && it.str.trim() !== '')
       .map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0 }));
@@ -44,8 +45,9 @@ async function pdfRows(buf) {
       if (cur !== null) cells.push(cur.trim());
       out.push(cells.filter((c) => c !== ''));
     }
+    pages.push(out);
   }
-  return out;
+  return pages;
 }
 
 /**
@@ -54,16 +56,28 @@ async function pdfRows(buf) {
  * 戻り値：{ lines:[{store,date,name,qty,cost,note?,cust_price?}], month:'2026-10'|'', invoiceNo, subtotal, sum, notes:[明細に付いた備考], general:[全体の備考], warnings:[文] }
  */
 export async function parseCbmPdfs(files) {
+  // 1ページを1枚として扱う（1つのPDFに何ページも入っていても、ページの並びが前後していても読めるように）
   const docs = [];
   for (const f of files) {
-    const rows = await pdfRows(f.buf);
-    const text = rows.map((r) => r.join(' ')).join('\n');
-    if (text.replace(/\s/g, '').length < 40) throw new Error(`「${f.name}」には文字データがありません（紙をスキャンしたPDFのようです）。CBMに、Excelから出力したPDFを送ってもらってください。`);
-    docs.push({ name: f.name, rows, text, head: /請求\s*No/u.test(text) || /請\s*求\s*書/u.test(text), foot: /消費税/u.test(text) && /お振込先|合計/u.test(text) });
+    const pages = await pdfRows(f.buf);
+    const whole = pages.flat().map((r) => r.join(' ')).join('\n');
+    if (whole.replace(/\s/g, '').length < 40) throw new Error(`「${f.name}」には文字データがありません（紙をスキャンしたPDFのようです）。CBMに、Excelから出力したPDFを送ってもらってください。`);
+    pages.forEach((rows, i) => {
+      const text = rows.map((r) => r.join(' ')).join('\n');
+      if (text.replace(/\s/g, '') === '') return; // 白紙のページ
+      const next = /次\s*ページへ/u.test(text); // 「次ページへ」がある紙は、最後の1枚ではない
+      docs.push({
+        name: pages.length > 1 ? `${f.name}（${i + 1}ページ目）` : f.name, file: f.name, page: i + 1, rows, text,
+        head: /請求\s*No/u.test(text) || /請\s*求\s*書/u.test(text),
+        foot: !next && /消費税/u.test(text) && /お振込先|合計/u.test(text),
+      });
+    });
   }
-  // 並べる順：請求書の1枚目 → 途中（ファイル名の番号順）→ 合計のある最後の1枚
+  // 並べる順：請求書の1枚目 → 途中（ファイル名の番号順・ページ順）→ 合計のある最後の1枚
   const rank = (d) => (d.head ? 0 : (d.foot ? 2 : 1));
-  docs.sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name, 'ja', { numeric: true }));
+  const before = docs.map((d) => d.name).join('|');
+  docs.sort((a, b) => (rank(a) - rank(b)) || a.file.localeCompare(b.file, 'ja', { numeric: true }) || (a.page - b.page));
+  const reordered = docs.map((d) => d.name).join('|') !== before && new Set(docs.map((d) => d.file)).size === 1; // 1つのPDFの中で、ページを並べ替えた
 
   const all = docs.map((d) => d.text).join('\n');
   let m = /請求日\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/u.exec(half(all));
@@ -129,5 +143,5 @@ export async function parseCbmPdfs(files) {
   // どの明細にも結び付かなかった備考は「全体の備考」として、その月の請求書すべてで確認してもらう
   for (const [mk, v] of Object.entries(marks)) if (!v.used) general.push(v.text);
   const notes = lines.filter((l) => l.note).map((l) => `「${l.store}」の「${l.name}」：${l.note}`);
-  return { lines, month, invoiceNo, subtotal, sum, notes, general, remarks, warnings, files: docs.map((d) => d.name) };
+  return { lines, month, invoiceNo, subtotal, sum, notes, general, remarks, warnings, files: docs.map((d) => d.name), pageOrder: reordered ? docs.map((d) => d.page) : null };
 }

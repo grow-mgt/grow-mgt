@@ -38,7 +38,7 @@ function loadPage() {
 
 <form class="card form narrow-wide" id="pdfForm">
   <h2>請求書のPDFから読み込む</h2>
-  <p class="small muted">CBMから届いた請求書のPDFを選んでください。2枚目・3枚目に分かれているときは、まとめて選びます（順番は自動でそろえます）。読み取った明細の合計が、請求書の小計と合うかを確かめてから取り込みます。</p>
+  <p class="small muted">CBMから届いた請求書のPDFを選んでください。2枚目・3枚目に分かれているときは、まとめて選びます（ファイルやページの順番は自動でそろえます）。読み取った明細の合計が、請求書の小計と合うかを確かめてから取り込みます。</p>
   <label>PDFファイル<input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
   <p class="small" id="pdfMsg"></p>
   <div class="actions"><button class="btn primary">PDFを読み込む</button></div>
@@ -88,6 +88,7 @@ ${tabs.length ? `
         const flagged = await cbm.flagExisting(tab); // 作成済の請求書にも、備考の「要確認」を付ける
         Object.assign(work, { tab, lines: cbm.storedLines(tab), over: {} });
         flash(`「${tab}」をPDFから読み込みました（${res.lines.length}行・税抜 ${nf(res.sum)}円${res.subtotal === res.sum ? '・請求書の小計と一致' : ''}）。`
+          + (res.pageOrder ? ` PDFのページが前後していたので、${res.pageOrder.join('→')}ページ目の順に読みました。` : '')
           + (res.notes.length || res.general.length ? ' 請求書に備考があります。下の黄色の枠を確認してください。' : '')
           + (flagged ? ` 作成済の請求書${flagged}件に「備考あり・要確認」の印を付けました。` : '') + (added ? ` 明細にしかない商品を${added}件、商品に足しました。` : ''), problems.length || res.notes.length || res.general.length ? 'warn' : 'ok');
         go('cbm');
