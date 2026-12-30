@@ -143,31 +143,10 @@ export function renderInvoiceDoc(inv) {
 </article>`;
 }
 
-// 行の少ない請求書は、明細の表に空の行を足して、A4の紙1枚がちょうど埋まる形にする（2枚以上になる請求書はそのまま）
-const A4_H = 1123; // A4の高さ（幅794pxで組んだとき）。印刷の余白（上下12mm）を引いた高さと、画面の余白を引いた高さは同じ
-function padDoc(d) {
-  const body = d.querySelector('.doc-items tbody');
-  if (!body) return;
-  body.querySelectorAll('tr.blank').forEach((r) => r.remove());
-  const height = () => d.offsetHeight;
-  const last = body.querySelector('tr:last-child');
-  const rowH = last ? Math.max(20, last.offsetHeight) : 30;
-  const cols = d.querySelectorAll('.doc-items thead th').length || 4;
-  let n = Math.floor((A4_H - 16 - height()) / rowH);
-  if (n <= 0) return;
-  const blank = '<tr class="blank">' + '<td>&nbsp;</td>'.repeat(cols) + '</tr>';
-  body.insertAdjacentHTML('beforeend', blank.repeat(n));
-  while (n > 0 && height() > A4_H - 8) { body.querySelector('tr.blank:last-child').remove(); n--; } // 念のため：1枚からはみ出さないように
-}
-
 // 画面の幅に合わせて、請求書（A4の幅で組んだもの）を縮めて見せる。印刷のときは実寸
 export function fitDocs(root) {
   const docs = [...root.querySelectorAll('.doc')];
   if (!docs.length) return;
-  // 空の行を足す（縮小をいったん外して、実寸で測る）
-  const pad = () => { for (const d of docs) { d.style.setProperty('--doc-zoom', '1'); d.style.minHeight = '0'; padDoc(d); d.style.minHeight = ''; } };
-  pad();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { pad(); apply(); }); // 文字の形が決まってから、もう一度そろえる
   const apply = () => {
     for (const d of docs) {
       const box = d.parentElement, cs = getComputedStyle(box);
