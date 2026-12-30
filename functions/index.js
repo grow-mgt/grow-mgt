@@ -95,7 +95,9 @@ exports.sendMail = onCall(
     if (!me) throw new HttpsError("permission-denied", "この差し出し人は、設定の担当者に登録されていません。");
 
     const company = String(values.company || "").trim();
-    const senderName = company; // 差出人の表示は会社名だけにする（担当者の名前は出さない）
+    // 差出人の表示は会社名。設定の「相手に見える名前」に入れた人は「会社名 名前」にする
+    const show = String(me.show || "").replace(/[\r\n<>"]/g, "").trim().slice(0, 30);
+    const senderName = show ? (company + " " + show).trim() : company;
 
     const payload = {
       sender: senderName ? { email: me.email, name: senderName } : { email: me.email },
@@ -112,6 +114,12 @@ exports.sendMail = onCall(
       payload.htmlContent = invoiceHtml(body, invoiceUrl);
     }
     if (ccList.length) payload.cc = ccList.map((email) => ({ email }));
+    // 請求書のメールを担当者個人のアドレスから送ったときは、控えを共通の受信箱（設定の mail_copy_to）にも届ける
+    const copyTo = String(values.mail_copy_to || "").trim();
+    if (payload.htmlContent && isEmail(copyTo)) {
+      const used = toList.concat(ccList, [me.email]).map((a) => a.toLowerCase());
+      if (!used.includes(copyTo.toLowerCase())) payload.bcc = [{ email: copyTo }];
+    }
     if (files.length) payload.attachment = files.map((f) => ({ name: f.name, content: f.content }));
 
     const res = await fetch("https://api.brevo.com/v3/smtp/email", {

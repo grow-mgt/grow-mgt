@@ -18,7 +18,7 @@ const NEW_PERSON = { name: '', edit: true, send: true, del: true, settings: true
 let previewPeople = { 'tantou@example.com': { ...NEW_PERSON, name: '担当者（例）' }, 'zeirishi@example.com': { name: '税理士（例）', edit: false, send: false, del: false, settings: false, export: false, backup: false, roles: false } };
 import { flash, showFlash } from '../ui.js';
 
-const KEYS = ['company', 'representative', 'postal', 'address', 'tel', 'fax', 'email', 'reg_no', 'bank', 'seal_image', 'number_style', 'due_days', 'number_prefix', 'mail_subject', 'mail_body', 'submit_label', 'submit_url'];
+const KEYS = ['company', 'representative', 'postal', 'address', 'tel', 'fax', 'email', 'reg_no', 'bank', 'seal_image', 'number_style', 'due_days', 'number_prefix', 'mail_copy_to', 'mail_subject', 'mail_body', 'submit_label', 'submit_url'];
 const toHalf = (s) => String(s).replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
 
 // 担当者（メールの差し出し人）。設定の中に [{name, email}] の形で持つ
@@ -43,6 +43,7 @@ const bizForm = (b) => `
 const staffRow = (s) => `<tr>
   <td><input class="sname" value="${h(s.name || '')}" placeholder="山田 太郎"></td>
   <td><input class="semail" type="email" value="${h(s.email || '')}" placeholder="yamada@example.co.jp"></td>
+  <td><input class="sshow" value="${h(s.show || '')}" placeholder="空なら会社名だけ" maxlength="30"></td>
   <td><button type="button" class="icon sdel" title="この行を削除">×</button></td></tr>`;
 
 export function settingsPage() {
@@ -90,12 +91,13 @@ export function settingsPage() {
   <p class="small muted">メールは、担当者のアドレスを差し出し人にして送ります。お客様の返信も、その担当者に届きます。送るときに担当者を選びます。</p>
   <div class="table-wrap">
   <table class="items" id="staff">
-    <thead><tr><th>担当者の名前</th><th>メールアドレス（差し出し人・返信先）</th><th></th></tr></thead>
+    <thead><tr><th>担当者の名前</th><th>メールアドレス（差し出し人・返信先）</th><th>相手に見える名前（会社名のあとに付く）</th><th></th></tr></thead>
     <tbody>${[...staff, {}].map(staffRow).join('')}</tbody>
   </table>
   </div>
   <button type="button" class="btn small" id="addStaff">＋ 担当者を追加</button>
   <div class="grid2 mt">
+    <label class="span2">請求書メールの控えの送り先（共通の受信箱。ここ以外のアドレスから請求書を送ったときに、控えが届きます）<input name="mail_copy_to" type="email" value="${h(s.mail_copy_to || '')}" placeholder="billing@example.co.jp"></label>
     <label class="span2">メールの件名<input name="mail_subject" value="${h(s.mail_subject)}"></label>
     <label class="span2">メールの本文<textarea name="mail_body" rows="14">${h(s.mail_body)}</textarea>
       <small>差し込める項目：{client} 宛名（法人名＋御中）、{item} 件名から月を外したもの（例：薬局消耗品）、{contact} ご担当者、{number} 請求書番号、{title} 件名、{amount} 金額、{due} 期限、{url} 請求書リンク、{issuer} 自社名、{issuer_tel}、{issuer_email}</small></label>
@@ -295,9 +297,11 @@ ${store.backend.kind !== 'firestore' ? `
           const name = tr.querySelector('.sname').value.trim(), email = tr.querySelector('.semail').value.trim();
           if (name === '' && email === '') continue;
           if (!isEmail(email)) { showFlash('担当者のメールアドレスの形式が正しくありません：' + (email || name), 'err'); return; }
-          list.push({ name, email });
+          const show = tr.querySelector('.sshow').value.trim();
+          list.push(show ? { name, email, show } : { name, email });
         }
         if (v.seal_image !== '' && (!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v.seal_image) || v.seal_image.length > 48000)) { showFlash('印影の画像を読み込めませんでした。もう少し小さい画像（PNGかJPEG）で試してください。', 'err'); return; }
+        if (v.mail_copy_to !== '' && !isEmail(v.mail_copy_to)) { showFlash('控えの送り先のメールアドレスの形式が正しくありません。', 'err'); return; }
         if (v.reg_no !== '' && !/^T\d{13}$/.test(v.reg_no)) { showFlash('登録番号は「T＋13桁の数字」で入力してください。', 'err'); return; }
         v.staff = JSON.stringify(list);
         // 事業の欄（名前・使い方・振込先・期日）も、この「保存」でまとめて保存する
