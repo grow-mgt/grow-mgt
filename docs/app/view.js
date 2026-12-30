@@ -2,6 +2,7 @@
 import { store } from './store.js';
 import { renderInvoiceDoc, fitDocs } from './doc.js';
 import { h } from './util.js';
+import { wireOutput } from './pdf-save.js';
 
 const API = 'https://asia-northeast1-grow-mgt.cloudfunctions.net/viewInvoice';
 const root = document.getElementById('view');
@@ -24,11 +25,11 @@ async function main() {
   root.innerHTML = `
     <div class="public-bar no-print" style="padding-left:12px;padding-right:12px">
       <span>${h(data.settings.company || '')} からの請求書</span>
-      <button class="btn primary" id="savePdf">PDFで保存・印刷する</button>
+      <span style="display:flex;gap:8px"><button class="btn" id="doPrint">印刷</button><button class="btn primary" id="doPdf">PDFで保存</button></span>
     </div>
     <div class="view-sheet">${renderInvoiceDoc(inv)}</div>
-    <p class="small muted no-print" style="text-align:center;margin-top:14px">「PDFで保存・印刷する」を押し、送信先で「PDFに保存」を選ぶと、PDFファイルで保存できます。</p>`;
+    <p class="small muted no-print" id="outMsg" style="text-align:center;margin-top:14px"></p>`;
   fitDocs(root);
-  root.querySelector('#savePdf').addEventListener('click', () => window.print());
+  wireOutput(root.querySelector('#doPrint'), root.querySelector('#doPdf'), () => [inv], { say: (m) => { root.querySelector('#outMsg').textContent = m; } });
 }
 main();

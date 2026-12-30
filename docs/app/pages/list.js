@@ -5,6 +5,7 @@ import { needsCheck, isReconcile, statusOf, statusBadge, setInvoiceStatus, allow
 import { h, yen, today, slashDate, isYmd } from '../util.js';
 import { flash, showFlash, confirmBox, askDate } from '../ui.js';
 import { mountConsul } from '../consul.js';
+import { wireOutput } from '../pdf-save.js';
 
 // ステータスを選ぶ小さなメニュー（画面のどこかを押したら閉じる）
 let menu = null;
@@ -122,6 +123,7 @@ export function listPage() {
       </select>
       <label id="bulkPd" hidden>入金日 <input type="date" name="paid_date" value="${td}"></label>
       <button class="btn primary small">まとめて変える</button>
+      <button type="button" class="btn small" id="bulkPrint">選んだ請求書を印刷</button>
       <button type="button" class="btn small" id="bulkPdf">選んだ請求書をPDFで保存</button>
       <button type="button" class="btn small" id="bulkMail">選んだ請求書をまとめてメール</button>
     </div>
@@ -210,7 +212,7 @@ export function listPage() {
         for (const id of ids) { const inv = store.invoice(id); if (inv.status !== st && setInvoiceStatus(inv, st, isYmd(pd) ? pd : null)) { await store.saveInvoice(inv); done++; } else if (inv.status !== st) skip++; }
         flash(done + '件のステータスを「' + STATUS_LABELS[st] + '」に変えました。' + (skip ? (st === 'reminded' ? ` ${skip}件は、期限超過ではない（または督促済）ので、そのままにしました。` : ` ${skip}件は、開封済・入金済のため戻せないので、そのままにしました。`) : ''), skip ? 'warn' : 'ok'); hold(); go('list');
       });
-      root.querySelector('#bulkPdf').addEventListener('click', () => { const ids = checked(); if (ids.length) go('print-' + ids.join('-')); });
+      wireOutput(root.querySelector('#bulkPrint'), root.querySelector('#bulkPdf'), () => checked().map((id) => store.invoiceFull(id)).filter(Boolean), { isPreview: store.isPreview, say: showFlash });
       root.querySelector('#bulkMail').addEventListener('click', () => { const ids = checked(); if (ids.length) go('bulkmail-' + ids.join('-')); });
 
       // ステータスの表示をクリックすると、選び直せる

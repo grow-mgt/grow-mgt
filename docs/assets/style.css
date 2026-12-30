@@ -565,3 +565,10 @@ table.fixed-in input { width: 100%; }
 /* 画面では、行が少なくてもA4の紙1枚の形（794×1123）で見せる。下の余白も紙のまま映す。印刷・PDFには影響しない */
 .doc { min-height: 1123px; }
 @media print { .doc { min-height: 0; } }
+
+/* 印刷用の置き場（印刷ボタンを押したときだけ、請求書だけを紙に出す）と、PDFを作るための見えない下書き */
+#printArea { display: none; }
+@media print { body.printing > *:not(#printArea) { display: none !important; } body.printing > #printArea { display: block; } }
+.pdf-src { position: fixed; left: -10000px; top: 0; width: 794px; visibility: visible; pointer-events: none; }
+.pdf-src .doc { --doc-zoom: 1; min-height: 0; }
+.pdf-src, .pdf-src * { font-family: GrowInvoicePdf !important; font-kerning: none; font-variant-numeric: normal !important; font-variant-ligatures: none; }

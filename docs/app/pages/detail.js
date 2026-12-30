@@ -7,6 +7,7 @@ import { sendMail } from '../mailer.js';
 import { staffList } from './settings.js';
 import { h, yen, nf, nl2br, jdate, jdatetime, slashDate, today, nowUtc, isYmd, num, randomToken } from '../util.js';
 import { flash, showFlash, confirmBox } from '../ui.js';
+import { wireOutput } from '../pdf-save.js';
 
 export function detailPage(id) {
   const inv = store.invoiceFull(id);
@@ -35,7 +36,8 @@ export function detailPage(id) {
   </div>
   <div class="btns">
     <a class="btn" href="#edit-${id}">編集</a>
-    <a class="btn" href="#print-${id}">PDFで保存</a>
+    <button type="button" class="btn" id="doPrint">印刷</button>
+    <button type="button" class="btn" id="doPdf">PDFで保存</button>
     ${(() => { // 請求書の提出先（BillOneなど）。設定に入れたアドレスは全取引先に、取引先ごとに入れたアドレスはその取引先に出す
       const gUrl = store.setting('submit_url'), gLabel = store.setting('submit_label') || 'BillOne';
       const url = /^https?:\/\//i.test(inv.submit_url) ? inv.submit_url : (/^https?:\/\//i.test(gUrl) ? gUrl : '');
@@ -155,6 +157,7 @@ ${irec ? '' : `
       const save = async (msg, type = 'ok') => { await store.saveInvoice(raw); flash(msg, type); go('invoice-' + id); };
       const on = (sel, ev, fn) => { const el = root.querySelector(sel); if (el) el.addEventListener(ev, fn); };
       fitDocs(root);
+      wireOutput(root.querySelector('#doPrint'), root.querySelector('#doPdf'), () => [inv], { isPreview: store.isPreview, say: showFlash });
 
       root.querySelector('.crumb a').addEventListener('click', () => setBiz(IB.id));
 
