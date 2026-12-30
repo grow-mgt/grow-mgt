@@ -10,6 +10,20 @@ const sel = { fy: 0, basis: 'target' };
 let purchaseOpen = false;
 const pad = (n) => String(n).padStart(2, '0');
 
+// 月末の在庫（仕入れ値・税込）と、売れた分の仕入。入れていない月は前の月と同じ在庫として数える。1つも入れていない事業は null
+export function stockOf(row, months, cost) {
+  const keys = Object.keys(row || {}).filter((m) => row[m] != null && row[m] !== '' && m <= months[11]).sort();
+  if (!keys.length) return null;
+  const before = keys.filter((m) => m < months[0]).pop();
+  let open = before ? Number(row[before]) || 0 : 0;
+  const end = [], used = [], entered = [];
+  months.forEach((m, i) => {
+    const has = keys.includes(m), e = has ? Number(row[m]) || 0 : open;
+    used.push(open + cost[i] - e); end.push(e); entered.push(has); open = e;
+  });
+  return { end, used, entered, last: open };
+}
+
 export function reportPage() {
   const td = today();
   const fyNow = Number(td.slice(5, 7)) >= 4 ? Number(td.slice(0, 4)) : Number(td.slice(0, 4)) - 1;
@@ -37,7 +51,7 @@ export function reportPage() {
   }
   // 請求書のない売上（月の合計だけを手で入れたもの・税込）。税抜は分からないので、税込のまま数える
   const jget = (k) => { try { return JSON.parse(store.setting(k) || '{}') || {}; } catch (e) { return {}; } };
-  const manualSales = jget('manual_sales'), extraCost = jget('purchase_extra'), fixedCosts = jget('fixed_costs');
+  const manualSales = jget('manual_sales'), extraCost = jget('purchase_extra'), fixedCosts = jget('fixed_costs'), stocks = jget('stocks');
   let manualUsed = 0;
   if (basis !== 'paid') for (const [b, row] of Object.entries(manualSales)) for (const [m, v] of Object.entries(row || {})) {
     if (!inMonths.has(m) || !Number(v)) continue;
@@ -85,9 +99,18 @@ export function reportPage() {
       .map((f) => ({ name: f.name, row: months.map((m) => (m >= (f.from || '0000-00') && (!f.to || m <= f.to) && m <= td.slice(0, 7) ? Number(f.amount) : 0)) }));
     const fixedSum = months.map((_, i) => fixed.reduce((a, f) => a + f.row[i], 0));
     const hasNet = extra.some((v) => v) || fixed.length > 0;
-    if (!cost.some((v) => v) && !hasNet) continue;
-    const net = months.map((_, i) => (sl[i] || cost[i] || extra[i] || fixedSum[i] ? sl[i] - cost[i] - extra[i] - fixedSum[i] : null));
-    pd[b.id] = { cost, extra, fixed, fixedSum, hasNet, net, sl, prof: months.map((_, i) => profitOf(sl[i], cost[i])), year: profitOf(sum(sl.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => sl[i] > 0))) };
+    const stock = stockOf(stocks[b.id], months, cost);
+    if (!cost.some((v) => v) && !hasNet && !stock) continue;
+    // 月末の在庫を入れている事業は、仕入をそのまま引かず「売れた分の仕入」（前の月の在庫 + 仕入 - 月末の在庫）を引く
+    const used = stock ? stock.used : cost;
+    const net = months.map((_, i) => (sl[i] || used[i] || extra[i] || fixedSum[i] ? sl[i] - used[i] - extra[i] - fixedSum[i] : null));
+    // 在庫を入れた月は、売上か売れた分の仕入のどちらかがあれば粗利を出す。入れていない月は、両方あるときだけ（入れ忘れで利益が大きく見えないように）
+    const both = months.map((_, i) => (stock && stock.entered[i] ? !!(sl[i] || used[i]) : sl[i] > 0 && used[i] > 0));
+    const rate = (a, c) => ({ profit: a - c, rate: a ? Math.round((a - c) / a * 1000) / 10 : null });
+    pd[b.id] = { cost, stock, extra, fixed, fixedSum, hasNet, net, sl,
+      prof: months.map((_, i) => (stock ? (both[i] ? rate(sl[i], used[i]) : { profit: null, rate: null }) : profitOf(sl[i], cost[i]))),
+      year: stock ? (both.some((v) => v) ? rate(sum(sl.filter((_, i) => both[i])), sum(used.filter((_, i) => both[i]))) : { profit: null, rate: null })
+        : profitOf(sum(sl.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => sl[i] > 0))) };
   }
   const showProfit = Object.keys(pd).length > 0;
   const canInput = basis === 'target' && bid && bid !== 1;
@@ -97,8 +120,10 @@ export function reportPage() {
       ${d.fixed.map((f) => `<tr class="r-sub"><td></td><td class="small muted">${h(f.name)}</td>${cells(f.row)}<td class="r b">${nf(sum(f.row))}</td></tr>`).join('')}
       <tr class="r-sub"><td></td><td class="small"><b>純利益</b></td>${d.net.map((v) => `<td class="r b${v == null ? ' zero' : (v < 0 ? ' warn' : '')}">${v == null ? '-' : nf(v)}</td>`).join('')}<td class="r b${nsum < 0 ? ' warn' : ''}">${nf(nsum)}</td></tr>
       <tr class="r-sub"><td></td><td class="small muted">純利益率</td>${d.net.map((v, i) => `<td class="r${v == null || !d.sl[i] ? ' zero' : ''}">${v == null || !d.sl[i] ? '-' : pct(Math.round(v / d.sl[i] * 1000) / 10)}</td>`).join('')}<td class="r b">${ssum ? pct(Math.round(nsum / ssum * 1000) / 10) : '-'}</td></tr>`; };
-  const profitRows = (id) => { const { cost, prof, year: profYear } = pd[id]; if (!cost.some((v) => v)) return ''; return `
-      <tr class="r-sub"><td></td><td class="small muted">仕入（税込）</td>${cells(cost)}<td class="r b">${nf(sum(cost))}</td></tr>
+  const profitRows = (id) => { const { cost, stock, prof, year: profYear } = pd[id]; if (!cost.some((v) => v) && !stock) return ''; return `
+      <tr class="r-sub"><td></td><td class="small muted">仕入（税込）</td>${cells(cost)}<td class="r b">${nf(sum(cost))}</td></tr>${stock ? `
+      <tr class="r-sub"><td></td><td class="small muted">月末の在庫</td>${cells(stock.end.map((v, i) => (months[i] <= td.slice(0, 7) ? v : 0)))}<td class="r b" title="いちばん新しい在庫">${nf(stock.last)}</td></tr>
+      <tr class="r-sub"><td></td><td class="small muted">売れた分の仕入</td>${cells(stock.used)}<td class="r b">${nf(sum(stock.used))}</td></tr>` : ''}
       <tr class="r-sub"><td></td><td class="small muted">粗利（税込）</td>${prof.map((x) => `<td class="r${x.profit == null ? ' zero' : (x.profit < 0 ? ' warn' : '')}">${x.profit == null ? '-' : nf(x.profit)}</td>`).join('')}<td class="r b">${profYear.profit == null ? '-' : nf(profYear.profit)}</td></tr>
       <tr class="r-sub"><td></td><td class="small muted">利益率</td>${prof.map((x) => `<td class="r${x.rate == null ? ' zero' : ''}">${pct(x.rate)}</td>`).join('')}<td class="r b">${pct(profYear.rate)}</td></tr>`; };
 
@@ -147,12 +172,15 @@ export function reportPage() {
 </table>
 </div>
 ${showProfit ? '<p class="small muted mt">※「仕入」は、CBMはCBMからの請求（年次集計と同じ金額・税込）、ほかの事業は下の「仕入を入力する」で入れた金額（税込）です。「粗利」は 売上（税込）− 仕入（税込）、「利益率」は 粗利 ÷ 売上 です。売上か仕入のどちらかがまだない月は「-」にして、年度合計の粗利にも入れていません。</p>' : ''}
+${Object.values(pd).some((d) => d.stock) ? '<p class="small muted mt">※「月末の在庫」を入れている事業は、仕入のかわりに「売れた分の仕入」（前の月の在庫 ＋ 仕入 − 月末の在庫）を引いて、粗利を出しています。年度合計の「月末の在庫」は、いちばん新しい在庫です。</p>' : ''}
 ${canInput ? `
 <details class="card purchase-in" id="purchaseBox"${purchaseOpen ? ' open' : ''}>
   <summary><b>仕入・費用を入力する</b> <span class="muted small">${bid ? h(store.bizOf(bid).name) + '・月ごとの金額（税込）。入れると、上の表に仕入・粗利・純利益が出ます' : ''}</span></summary>
   <form id="purchaseForm">
     ${bid ? `    <h3 class="pin-h">仕入（税込）</h3>
     <div class="purchase-grid">${months.map((m) => `<label>${m.slice(0, 4)}年${mLabel(m)}<input type="text" inputmode="numeric" name="p_${m}" value="${(purchases[bid] || {})[m] ? nf((purchases[bid] || {})[m]) : ''}" placeholder="0"></label>`).join('')}</div>
+    <h3 class="pin-h">月末の在庫 <span class="muted small">まとめて仕入れて、売れ残りがある事業だけ（仕入れ値・税込）。在庫が変わった月に入れます。空欄の月は前の月と同じ、売り切れたら 0</span></h3>
+    <div class="purchase-grid">${months.map((m) => { const v = (stocks[bid] || {})[m]; return `<label>${m.slice(0, 4)}年${mLabel(m)}<input type="text" inputmode="numeric" name="z_${m}" value="${v == null ? '' : nf(v)}" placeholder="前の月と同じ"></label>`; }).join('')}</div>
     <h3 class="pin-h">その他の費用 <span class="muted small">カタログ代・弁護士費用など、仕入とは別に払うもの（税込）</span></h3>
     <div class="purchase-grid">${months.map((m) => `<label>${m.slice(0, 4)}年${mLabel(m)}<input type="text" inputmode="numeric" name="e_${m}" value="${(extraCost[bid] || {})[m] ? nf((extraCost[bid] || {})[m]) : ''}" placeholder="0"></label>`).join('')}</div>
 ` : ''}
@@ -184,7 +212,7 @@ ${bid && clients.length ? `
       if (basis !== 'paid') {
         const e = rowOf(ex, b.id); out.push([b.name, '売上（税抜）', ...e, sum(e)]);
         const p = rowOf(paid, b.id); out.push([b.name, '入金額', ...p, sum(p)]);
-        if (pd[b.id]) { const { cost, prof, year: profYear } = pd[b.id]; out.push([b.name, '仕入（税込）', ...cost, sum(cost)]); out.push([b.name, '粗利', ...prof.map((x) => (x.profit == null ? '' : x.profit)), profYear.profit == null ? '' : profYear.profit]); out.push([b.name, '利益率（%）', ...prof.map((x) => (x.rate == null ? '' : x.rate.toFixed(1))), profYear.rate == null ? '' : profYear.rate.toFixed(1)]); const d = pd[b.id]; if (d.hasNet) { if (d.extra.some((v) => v)) out.push([b.name, 'その他の費用', ...d.extra, sum(d.extra)]); for (const f of d.fixed) out.push([b.name, f.name, ...f.row, sum(f.row)]); out.push([b.name, '純利益', ...d.net.map((v) => (v == null ? '' : v)), sum(d.net.map((v) => v || 0))]); } }
+        if (pd[b.id]) { const { cost, stock, prof, year: profYear } = pd[b.id]; out.push([b.name, '仕入（税込）', ...cost, sum(cost)]); if (stock) { out.push([b.name, '月末の在庫', ...stock.end.map((v, i) => (months[i] <= td.slice(0, 7) ? v : '')), stock.last]); out.push([b.name, '売れた分の仕入', ...stock.used, sum(stock.used)]); } out.push([b.name, '粗利', ...prof.map((x) => (x.profit == null ? '' : x.profit)), profYear.profit == null ? '' : profYear.profit]); out.push([b.name, '利益率（%）', ...prof.map((x) => (x.rate == null ? '' : x.rate.toFixed(1))), profYear.rate == null ? '' : profYear.rate.toFixed(1)]); const d = pd[b.id]; if (d.hasNet) { if (d.extra.some((v) => v)) out.push([b.name, 'その他の費用', ...d.extra, sum(d.extra)]); for (const f of d.fixed) out.push([b.name, f.name, ...f.row, sum(f.row)]); out.push([b.name, '純利益', ...d.net.map((v) => (v == null ? '' : v)), sum(d.net.map((v) => v || 0))]); } }
       }
     }
     for (const [name, row] of clients) out.push([store.bizOf(bid).name + '：' + name, mainWord, ...row, sum(row)]);
@@ -204,10 +232,14 @@ ${bid && clients.length ? `
           e.preventDefault();
           const intOf = (v) => parseInt(String(v).replace(/[^\d-]/g, ''), 10) || 0;
           const grid = (pre, src) => { if (!bid) return src; const cur = { ...(src[bid] || {}) }; for (const m of months) { const v = intOf(pf[pre + '_' + m].value); if (v) cur[m] = v; else delete cur[m]; } return { ...src, [bid]: cur }; };
+          const zs = { ...(stocks[bid] || {}) }; // 在庫は、0（売り切れ）と空欄（前の月と同じ）を分けて覚える
+          for (const m of months) { const t = pf['z_' + m].value.trim(); if (t === '') delete zs[m]; else zs[m] = Math.max(0, intOf(t)); }
+          const chk = stockOf(zs, months, months.map((m) => intOf(pf['p_' + m].value))), ng = chk ? chk.used.findIndex((v) => v < 0) : -1;
+          if (ng >= 0) { showFlash(mLabel(months[ng]) + 'の在庫が、前の月の在庫と仕入の合計より多くなっています。金額を確かめてください。', 'err'); return; }
           const fx = [];
           for (let i = 0; pf['f_name_' + i]; i++) { const name = pf['f_name_' + i].value.trim(), amount = intOf(pf['f_amt_' + i].value); if (name && amount) fx.push({ name, amount, from: pf['f_from_' + i].value || '', to: pf['f_to_' + i].value || '' }); }
           try {
-            await store.saveSettings({ purchases: JSON.stringify(grid('p', purchases)), purchase_extra: JSON.stringify(grid('e', extraCost)), manual_sales: JSON.stringify(grid('s', manualSales)), fixed_costs: JSON.stringify({ ...fixedCosts, [bid]: fx }) });
+            await store.saveSettings({ purchases: JSON.stringify(grid('p', purchases)), purchase_extra: JSON.stringify(grid('e', extraCost)), manual_sales: JSON.stringify(grid('s', manualSales)), fixed_costs: JSON.stringify({ ...fixedCosts, [bid]: fx }), stocks: JSON.stringify({ ...stocks, [bid]: zs }) });
             showFlash('保存しました。'); go('report');
           }
           catch (err) { showFlash(err.message || '保存できませんでした。', 'err'); }
