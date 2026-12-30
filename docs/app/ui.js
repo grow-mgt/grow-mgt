@@ -38,6 +38,18 @@ export function confirmBox(message, okLabel = 'はい') {
 }
 
 // 日付を1つ聞く。キャンセル＝null
+/** 回収不可にするときの、日付と理由 */
+export function askLost(amountText, value) {
+  return new Promise((resolve) => {
+    const dlg = dialog(`<p><b>回収不可にします（${h(amountText)}）</b></p><p class="small muted">未入金・期限超過の合計から外れ、月次集計では貸し倒れとして引きます。あとで取り消せます。</p>
+      <label>回収できないと分かった日<input type="date" value="${h(value)}"></label>
+      <label>理由<input type="text" list="lostWhy" placeholder="例：倒産" autocomplete="off"><datalist id="lostWhy"><option value="倒産"><option value="破産"><option value="連絡が取れない"></datalist></label>
+      <div class="actions"><button class="btn" data-v="0">キャンセル</button><button class="btn primary" data-v="1">回収不可にする</button></div>`);
+    const done = (v) => { dlg.close(); resolve(v); };
+    dlg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { const d = dlg.querySelector('input[type=date]').value; done(b.dataset.v === '1' && d ? { date: d, reason: dlg.querySelector('input[type=text]').value.trim() } : null); }));
+    dlg.addEventListener('cancel', () => resolve(null), { once: true });
+  });
+}
 export function askDate(message, value) {
   return new Promise((resolve) => {
     const dlg = dialog(`<label>${h(message)}<input type="date" value="${h(value)}"></label>

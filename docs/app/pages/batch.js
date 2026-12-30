@@ -89,8 +89,8 @@ export function bulkMailPage(ids) {
   if (!list.length) return null;
   const staff = staffList();
   let last = ''; try { last = localStorage.getItem('grow-mgt-sender') || ''; } catch (e) { last = ''; }
-  const note = (inv) => (inv.incomplete === 1 ? '<span class="badge b-partial">未完成のため送りません</span>' : needsCheck(inv) ? '<span class="badge warn">備考の確認がまだのため送りません</span>' : (String(inv.client_email || '').trim() === '' ? '<span class="badge b-partial">メールアドレスがないため送りません</span>' : ''));
-  const sendable = list.filter((inv) => inv.incomplete !== 1 && !needsCheck(inv) && String(inv.client_email || '').trim() !== '').length;
+  const note = (inv) => (inv.status === 'lost' ? '<span class="badge b-lost">回収不可のため送りません</span>' : inv.incomplete === 1 ? '<span class="badge b-partial">未完成のため送りません</span>' : needsCheck(inv) ? '<span class="badge warn">備考の確認がまだのため送りません</span>' : (String(inv.client_email || '').trim() === '' ? '<span class="badge b-partial">メールアドレスがないため送りません</span>' : ''));
+  const sendable = list.filter((inv) => inv.status !== 'lost' && inv.incomplete !== 1 && !needsCheck(inv) && String(inv.client_email || '').trim() !== '').length;
 
   const html = `
 <p class="crumb"><a href="#list">請求書の一覧</a> ›</p>
@@ -128,6 +128,7 @@ ${staff.length ? `<label style="max-width:420px;margin-bottom:12px">差し出し
         let ok = 0, simulated = false; const skip = [];
         for (const inv of list) {
           const to = String(inv.client_email || '').trim(), cc = String(inv.client_cc || '').trim();
+          if (inv.status === 'lost') { skip.push(inv.number + '（回収不可）'); continue; }
           if (inv.incomplete === 1) { skip.push(inv.number + '（未完成）'); continue; }
           if (needsCheck(inv)) { skip.push(inv.number + '（備考の確認がまだ）'); continue; }
           if (to === '') { skip.push(inv.number + '（メールアドレスなし）'); continue; }

@@ -2,7 +2,10 @@
 import { store } from './store.js';
 import { h, yen, nf, jdate, today, nowUtc } from './util.js';
 
-export const STATUS_LABELS = { draft: '下書き', sent: '送付済', opened: '開封済', partial: '一部入金', paid: '入金済', overdue: '期限超過', reminded: '督促済' };
+export const STATUS_LABELS = { draft: '下書き', sent: '送付済', opened: '開封済', partial: '一部入金', paid: '入金済', overdue: '期限超過', reminded: '督促済', lost: '回収不可' };
+// もう入金を待っていない請求書か（入金済・下書き・回収不可）。未入金の合計や入金照合に入れない
+export const isClosed = (inv) => inv.status === 'paid' || inv.status === 'draft' || inv.status === 'lost';
+export const lostAmount = (inv) => (inv.status === 'lost' ? Math.max(0, Number(inv.total) - Number(inv.paid_amount || 0)) : 0);
 export const isReconcile = (b) => (b && b.kind) === 'reconcile';
 
 /* ---------- 計算（インボイス制度：税率ごとに1回端数処理） ---------- */
@@ -35,7 +38,7 @@ export function calcInvoice(items, withholding, mode = 'exclude') {
 /* ---------- ステータス ---------- */
 export function statusOf(inv) {
   const s = inv.status;
-  if (s !== 'paid' && s !== 'draft' && inv.due_date < today()) return inv.reminded_at ? 'reminded' : 'overdue'; // 督促済は、期限超過のあいだだけ出る
+  if (!isClosed(inv) && inv.due_date < today()) return inv.reminded_at ? 'reminded' : 'overdue'; // 督促済は、期限超過のあいだだけ出る
   return s;
 }
 export function statusLabel(inv, s) {
@@ -45,7 +48,7 @@ export function statusLabel(inv, s) {
 export function statusBadge(inv) {
   const s = statusOf(inv);
   const label = s === 'overdue' ? '期限超過' : s === 'reminded' ? '督促済' : statusLabel(inv, s);
-  const extra = s === 'overdue' ? `<span class="sub">${h(statusLabel(inv, inv.status))}</span>` : s === 'reminded' ? `<span class="sub">期限超過・${h(String(inv.reminded_at).slice(5).replace('-', '/'))} 督促</span>` : '';
+  const extra = s === 'overdue' ? `<span class="sub">${h(statusLabel(inv, inv.status))}</span>` : s === 'reminded' ? `<span class="sub">期限超過・${h(String(inv.reminded_at).slice(5).replace('-', '/'))} 督促</span>` : s === 'lost' && inv.lost_reason ? `<span class="sub">${h(inv.lost_reason)}</span>` : '';
   return `<span class="badge b-${h(s)}">${h(label)}</span>${extra}`;
 }
 
@@ -55,6 +58,7 @@ export function refreshPaymentStatus(inv) {
   const paid = pays.reduce((a, p) => a + Number(p.amount), 0);
   const lastDate = pays.map((p) => p.paid_date).sort().pop() || null;
   if (paid >= inv.total && paid > 0) { inv.status = 'paid'; inv.paid_at = lastDate; }
+  else if (inv.lost_at) { inv.status = 'lost'; inv.paid_at = null; } // 回収不可にしたものは、一部だけ入金があっても回収不可のまま
   else if (paid > 0) { inv.status = 'partial'; inv.paid_at = null; }
   else { inv.status = inv.opened_at ? 'opened' : (inv.sent_at ? 'sent' : 'draft'); inv.paid_at = null; }
   inv.paid_amount = paid;
@@ -63,8 +67,9 @@ export function refreshPaymentStatus(inv) {
 // いまのステータスから選べるステータス。開封済になったら、入金済にしか進めない（戻せない）
 export function allowedStatuses(inv) {
   const s = inv.status, so = statusOf(inv);
-  if (so === 'reminded') return ['overdue', 'paid'];              // 督促済からは、入金済にだけ進める
-  if (so === 'overdue') return ['reminded', 'paid'];   // 期限超過からは、督促済か入金済にだけ進める
+  if (s === 'lost') return ['overdue', 'paid'];                   // 回収不可は、取り消して期限超過に戻せる
+  if (so === 'reminded') return ['overdue', 'paid', 'lost'];              // 督促済からは、入金済にだけ進める
+  if (so === 'overdue') return ['reminded', 'paid', 'lost'];   // 期限超過からは、督促済・入金済・回収不可にだけ進める
   if (s === 'paid') return ['paid'];
   if (s === 'partial') return ['paid'];
   if (s === 'opened') return ['opened', 'paid'];
@@ -72,9 +77,19 @@ export function allowedStatuses(inv) {
 }
 
 // ステータスを手で変える。変えられないとき（開封済から戻す、など）は false を返して何もしない
-export function setInvoiceStatus(inv, status, paidDate = null) {
+export function setInvoiceStatus(inv, status, paidDate = null, reason = '') {
   if (!inv || !STATUS_LABELS[status] || status === 'partial') return false;
   if (!allowedStatuses(inv).includes(status)) return false;
+  if (status === 'lost') { // 回収不可：倒産などで、もう入金されない請求書。売上は残し、残りの金額を月次集計で貸し倒れとして引く
+    inv.lost_at = paidDate || today(); inv.lost_reason = String(reason || '').trim(); inv.status = 'lost';
+    store.logEvent(inv, 'status', '回収不可にしました（' + inv.lost_at + (inv.lost_reason ? '・' + inv.lost_reason : '') + '）：' + yen(lostAmount(inv)));
+    return true;
+  }
+  if (status === 'overdue' && inv.status === 'lost') {
+    inv.lost_at = null; inv.lost_reason = ''; refreshPaymentStatus(inv);
+    store.logEvent(inv, 'status', '回収不可を取り消しました');
+    return true;
+  }
   if (status === 'overdue') { // 督促済を取り消して、期限超過に戻す
     inv.reminded_at = null;
     store.logEvent(inv, 'status', '督促済を取り消しました（期限超過に戻す）');

@@ -3,7 +3,7 @@ import { store } from '../store.js';
 import { state, go, setBiz } from '../nav.js';
 import { h, yen, nf, today } from '../util.js';
 import { showFlash } from '../ui.js';
-import { bizShares, targetMonth, profitOf } from '../logic.js';
+import { bizShares, targetMonth, profitOf, lostAmount } from '../logic.js';
 import { countedStock, stockBuys } from '../stock-logic.js';
 import { buildKanri } from '../kanri-logic.js';
 
@@ -71,7 +71,11 @@ export function reportPage() {
       }
     }
   }
-  for (const r of invs) if (r.status !== 'paid') for (const sh of bizShares(r)) unpaidNow[sh.biz] = (unpaidNow[sh.biz] || 0) + Math.round((r.total - r.paid_amount) * sh.ratio);
+  for (const r of invs) if (r.status !== 'paid' && r.status !== 'lost') for (const sh of bizShares(r)) unpaidNow[sh.biz] = (unpaidNow[sh.biz] || 0) + Math.round((r.total - r.paid_amount) * sh.ratio);
+
+  // 貸し倒れ：回収不可にした請求書の残りの金額を、回収不可にした月の損失として数える
+  const lost = {};
+  for (const r of invs) { const v = lostAmount(r); if (!v) continue; const m = String(r.lost_at).slice(0, 7); if (inMonths.has(m)) for (const sh of bizShares(r)) add(lost, sh.biz, m, Math.round(v * sh.ratio)); }
 
   const bizList = bid ? [store.bizOf(bid)] : store.businesses();
   const rowOf = (obj, id) => months.map((m) => (obj[id] || {})[m] || 0);
@@ -99,18 +103,19 @@ export function reportPage() {
     const fixed = (Array.isArray(fixedCosts[b.id]) ? fixedCosts[b.id] : []).filter((f) => f && f.name && Number(f.amount))
       .map((f) => ({ name: f.name, row: months.map((m) => (m >= (f.from || '0000-00') && (!f.to || m <= f.to) && m <= td.slice(0, 7) ? Number(f.amount) : 0)) }));
     const fixedSum = months.map((_, i) => fixed.reduce((a, f) => a + f.row[i], 0));
-    const hasNet = extra.some((v) => v) || fixed.length > 0;
+    const bad = rowOf(lost, b.id);
+    const hasNet = extra.some((v) => v) || fixed.length > 0 || bad.some((v) => v);
     // 数で数えている商品がある事業は、請求書から逆算した在庫を使う（手で入れた在庫は使わない）
     const counted = countedStock(b.id);
     const stock = stockOf(counted ? counted.row : stocks[b.id], months, cost);
     if (!cost.some((v) => v) && !hasNet && !stock) continue;
     // 月末の在庫を入れている事業は、仕入をそのまま引かず「売れた分の仕入」（前の月の在庫 + 仕入 - 月末の在庫）を引く
     const used = stock ? stock.used : cost;
-    const net = months.map((_, i) => (sl[i] || used[i] || extra[i] || fixedSum[i] ? sl[i] - used[i] - extra[i] - fixedSum[i] : null));
+    const net = months.map((_, i) => (sl[i] || used[i] || extra[i] || fixedSum[i] || bad[i] ? sl[i] - used[i] - extra[i] - fixedSum[i] - bad[i] : null));
     // 在庫を入れた月は、売上か売れた分の仕入のどちらかがあれば粗利を出す。入れていない月は、両方あるときだけ（入れ忘れで利益が大きく見えないように）
     const both = months.map((_, i) => (stock && stock.entered[i] ? !!(sl[i] || used[i]) : sl[i] > 0 && used[i] > 0));
     const rate = (a, c) => ({ profit: a - c, rate: a ? Math.round((a - c) / a * 1000) / 10 : null });
-    pd[b.id] = { cost, stock, counted, extra, fixed, fixedSum, hasNet, net, sl,
+    pd[b.id] = { cost, stock, counted, extra, bad, fixed, fixedSum, hasNet, net, sl,
       prof: months.map((_, i) => (stock ? (both[i] ? rate(sl[i], used[i]) : { profit: null, rate: null }) : profitOf(sl[i], cost[i]))),
       year: stock ? (both.some((v) => v) ? rate(sum(sl.filter((_, i) => both[i])), sum(used.filter((_, i) => both[i]))) : { profit: null, rate: null })
         : profitOf(sum(sl.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => sl[i] > 0))) };
@@ -121,6 +126,7 @@ export function reportPage() {
   const netRows = (id) => { const d = pd[id]; if (!d.hasNet) return ''; const nsum = sum(d.net.map((v) => v || 0)), ssum = sum(d.sl); return `
       ${d.extra.some((v) => v) ? `<tr class="r-sub"><td></td><td class="small muted">その他の費用</td>${cells(d.extra)}<td class="r b">${nf(sum(d.extra))}</td></tr>` : ''}
       ${d.fixed.map((f) => `<tr class="r-sub"><td></td><td class="small muted">${h(f.name)}</td>${cells(f.row)}<td class="r b">${nf(sum(f.row))}</td></tr>`).join('')}
+      ${d.bad.some((v) => v) ? `<tr class="r-sub"><td></td><td class="small muted">貸し倒れ</td>${cells(d.bad)}<td class="r b">${nf(sum(d.bad))}</td></tr>` : ''}
       <tr class="r-sub"><td></td><td class="small"><b>純利益</b></td>${d.net.map((v) => `<td class="r b${v == null ? ' zero' : (v < 0 ? ' warn' : '')}">${v == null ? '-' : nf(v)}</td>`).join('')}<td class="r b${nsum < 0 ? ' warn' : ''}">${nf(nsum)}</td></tr>
       <tr class="r-sub"><td></td><td class="small muted">純利益率</td>${d.net.map((v, i) => `<td class="r${v == null || !d.sl[i] ? ' zero' : ''}">${v == null || !d.sl[i] ? '-' : pct(Math.round(v / d.sl[i] * 1000) / 10)}</td>`).join('')}<td class="r b">${ssum ? pct(Math.round(nsum / ssum * 1000) / 10) : '-'}</td></tr>`; };
   const profitRows = (id) => { const { cost, stock, counted, prof, year: profYear } = pd[id]; if (!cost.some((v) => v) && !stock) return ''; return `
@@ -219,7 +225,7 @@ ${bid && clients.length ? `
       if (basis !== 'paid') {
         const e = rowOf(ex, b.id); out.push([b.name, '売上（税抜）', ...e, sum(e)]);
         const p = rowOf(paid, b.id); out.push([b.name, '入金額', ...p, sum(p)]);
-        if (pd[b.id]) { const { cost, stock, prof, year: profYear } = pd[b.id]; out.push([b.name, '仕入（税込）', ...cost, sum(cost)]); if (stock) { out.push([b.name, '月末の在庫', ...stock.end.map((v, i) => (months[i] <= td.slice(0, 7) ? v : '')), stock.last]); out.push([b.name, '売れた分の仕入', ...stock.used, sum(stock.used)]); } out.push([b.name, '粗利', ...prof.map((x) => (x.profit == null ? '' : x.profit)), profYear.profit == null ? '' : profYear.profit]); out.push([b.name, '利益率（%）', ...prof.map((x) => (x.rate == null ? '' : x.rate.toFixed(1))), profYear.rate == null ? '' : profYear.rate.toFixed(1)]); const d = pd[b.id]; if (d.hasNet) { if (d.extra.some((v) => v)) out.push([b.name, 'その他の費用', ...d.extra, sum(d.extra)]); for (const f of d.fixed) out.push([b.name, f.name, ...f.row, sum(f.row)]); out.push([b.name, '純利益', ...d.net.map((v) => (v == null ? '' : v)), sum(d.net.map((v) => v || 0))]); } }
+        if (pd[b.id]) { const { cost, stock, prof, year: profYear } = pd[b.id]; out.push([b.name, '仕入（税込）', ...cost, sum(cost)]); if (stock) { out.push([b.name, '月末の在庫', ...stock.end.map((v, i) => (months[i] <= td.slice(0, 7) ? v : '')), stock.last]); out.push([b.name, '売れた分の仕入', ...stock.used, sum(stock.used)]); } out.push([b.name, '粗利', ...prof.map((x) => (x.profit == null ? '' : x.profit)), profYear.profit == null ? '' : profYear.profit]); out.push([b.name, '利益率（%）', ...prof.map((x) => (x.rate == null ? '' : x.rate.toFixed(1))), profYear.rate == null ? '' : profYear.rate.toFixed(1)]); const d = pd[b.id]; if (d.hasNet) { if (d.extra.some((v) => v)) out.push([b.name, 'その他の費用', ...d.extra, sum(d.extra)]); for (const f of d.fixed) out.push([b.name, f.name, ...f.row, sum(f.row)]); if (d.bad.some((v) => v)) out.push([b.name, '貸し倒れ', ...d.bad, sum(d.bad)]); out.push([b.name, '純利益', ...d.net.map((v) => (v == null ? '' : v)), sum(d.net.map((v) => v || 0))]); } }
       }
     }
     for (const [name, row] of clients) out.push([store.bizOf(bid).name + '：' + name, mainWord, ...row, sum(row)]);

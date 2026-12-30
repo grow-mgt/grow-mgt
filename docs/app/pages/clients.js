@@ -28,7 +28,7 @@ export function clientsPage() {
     .sort((a, b) => (a.business_id - b.business_id) || String(a.group_name || '').localeCompare(String(b.group_name || ''), 'ja') || a.name.localeCompare(b.name, 'ja'));
   const stat = (c) => {
     const invs = store.db.invoices.filter((v) => v.client_id === c.id);
-    return { cnt: invs.length, unpaid: invs.filter((v) => v.status !== 'paid' && v.status !== 'draft').reduce((a, v) => a + v.total - v.paid_amount, 0) };
+    return { cnt: invs.length, unpaid: invs.filter((v) => !['paid', 'draft', 'lost'].includes(v.status)).reduce((a, v) => a + v.total - v.paid_amount, 0) };
   };
   const html = `
 <div class="head-row">

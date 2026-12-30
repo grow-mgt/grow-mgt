@@ -74,7 +74,7 @@ export function sameAccount(PB) {
 async function buildMatches(PB) {
   const bizIds = new Set(sameAccount(PB).map((b) => b.id));
   const dc = Number(PB.csv_date_col) || 0, ac = Number(PB.csv_amount_col) || 0, nc = Number(PB.csv_name_col) || 0;
-  const unpaid = store.db.invoices.filter((v) => v.status !== 'paid' && bizIds.has(v.business_id))
+  const unpaid = store.db.invoices.filter((v) => v.status !== 'paid' && v.status !== 'lost' && bizIds.has(v.business_id))
     .map((v) => { const c = store.client(v.client_id) || {}; return { ...v, client_name: c.name || '', payer_kana: c.payer_kana || '' }; })
     .sort((a, b) => (a.due_date > b.due_date ? 1 : a.due_date < b.due_date ? -1 : 0));
   const doneSet = new Set(store.db.invoices.flatMap((v) => (v.payments || []).map((p) => p.row_hash).filter(Boolean)));

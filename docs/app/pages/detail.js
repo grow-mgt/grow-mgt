@@ -6,7 +6,7 @@ import { renderInvoiceDoc, fitDocs } from '../doc.js';
 import { sendMail } from '../mailer.js';
 import { staffList } from './settings.js';
 import { h, yen, nf, nl2br, jdate, jdatetime, slashDate, today, nowUtc, isYmd, num, randomToken } from '../util.js';
-import { flash, showFlash, confirmBox } from '../ui.js';
+import { askLost, flash, showFlash, confirmBox } from '../ui.js';
 import { wireOutput } from '../pdf-save.js';
 
 export function detailPage(id) {
@@ -24,7 +24,7 @@ export function detailPage(id) {
   // 開封済になったら、入金済にしか進めない（戻せない）
   const okSt = allowedStatuses(inv);
   const so = statusOf(inv), curSt = so === 'reminded' || so === 'overdue' ? so : inv.status;
-  const statusChoices = Object.fromEntries(Object.entries({ ...Object.fromEntries(Object.entries(allChoices).filter(([k]) => k !== 'paid')), overdue: '期限超過', reminded: '督促済', paid: '入金済' }).filter(([k]) => (allChoices[k] || k === 'paid' || k === 'reminded' || k === 'overdue') && (okSt.includes(k) || k === curSt)));
+  const statusChoices = Object.fromEntries(Object.entries({ ...Object.fromEntries(Object.entries(allChoices).filter(([k]) => k !== 'paid')), overdue: '期限超過', reminded: '督促済', paid: '入金済', lost: '回収不可' }).filter(([k]) => (allChoices[k] || k === 'paid' || k === 'reminded' || k === 'overdue' || k === 'lost') && (okSt.includes(k) || k === curSt)));
   const stLocked = inv.status === 'paid' || inv.status === 'partial' ? false : okSt.length <= 2 && inv.status === 'opened';
 
   const html = `
@@ -61,7 +61,7 @@ ${irec ? '' : `
 <ol class="steps">
   <li class="${inv.sent_at ? 'done' : 'now'}"><b>送付</b><span>${inv.sent_at ? (inv.source_ref === 'invoy' ? 'invoyで送付 ' + h(slashDate(inv.issue_date)) : h(jdatetime(inv.sent_at))) : '未送付'}</span></li>
   <li class="${inv.opened_at ? 'done' : (inv.sent_at ? 'now' : '')}"><b>開封</b><span>${inv.opened_at ? h(jdatetime(inv.opened_at)) + '（' + Number(inv.open_count) + '回）' : (inv.source_ref === 'invoy' ? 'invoyで送付（記録なし）' : '未開封')}</span></li>
-  <li class="${inv.status === 'paid' ? 'done' : (inv.status === 'partial' ? 'now' : '')}"><b>入金</b><span>${inv.status === 'paid' ? h(jdate(inv.paid_at)) : (inv.paid_amount ? '一部 ' + yen(inv.paid_amount) : '未入金')}</span></li>
+  <li class="${inv.status === 'paid' ? 'done' : (inv.status === 'partial' ? 'now' : '')}"><b>入金</b><span>${inv.status === 'paid' ? h(jdate(inv.paid_at)) : inv.status === 'lost' ? '回収不可 ' + h(jdate(inv.lost_at)) : (inv.paid_amount ? '一部 ' + yen(inv.paid_amount) : '未入金')}</span></li>
 </ol>`}
 
 <div class="cols">
@@ -82,7 +82,7 @@ ${irec ? '' : `
   </div>
 
   <aside class="col-side">
-    ${inv.status !== 'paid' && !irec ? `
+    ${inv.status !== 'paid' && inv.status !== 'lost' && !irec ? `
     <section class="card">
       <h2>${inv.sent_at ? 'もう一度メールで送る' : 'メールで送る'}</h2>
       <form id="sendForm">
@@ -130,7 +130,7 @@ ${irec ? '' : `
         <label class="pd"${inv.status === 'paid' ? '' : ' hidden'}>入金日<input type="date" name="paid_date" value="${h(inv.paid_at || today())}"></label>
         <button class="btn small">変える</button>
       </form>
-      <p class="small muted">${inv.status === 'paid' ? '入金済の請求書は、ステータスを戻せません。まちがえて入金済にしたときは、上の「入金の記録」の × で取り消してください。' : curSt === 'reminded' ? '督促済の請求書は、入金済に変えるか、期限超過に戻せます。' : statusOf(inv) === 'overdue' ? '期限超過の請求書は、督促済か入金済にだけ変えられます。' : (stLocked ? '開封済になった請求書は、入金済にだけ変えられます（下書き・送付済には戻せません）。' : '開封済になると、入金済にだけ変えられるようになります（戻せません）。')}</p>
+      <p class="small muted">${inv.status === 'paid' ? '入金済の請求書は、ステータスを戻せません。まちがえて入金済にしたときは、上の「入金の記録」の × で取り消してください。' : inv.status === 'lost' ? '回収不可（' + h(jdate(inv.lost_at)) + (inv.lost_reason ? '・' + h(inv.lost_reason) : '') + '）です。未入金の合計には入らず、月次集計で貸し倒れとして引いています。取り消すときは「期限超過」に戻してください。' : curSt === 'reminded' ? '督促済の請求書は、入金済・回収不可に変えるか、期限超過に戻せます。' : statusOf(inv) === 'overdue' ? '期限超過の請求書は、督促済・入金済・回収不可にだけ変えられます。' : (stLocked ? '開封済になった請求書は、入金済にだけ変えられます（下書き・送付済には戻せません）。' : '開封済になると、入金済にだけ変えられるようになります（戻せません）。')}</p>
     </section>
 
     <section class="card">
@@ -219,7 +219,9 @@ ${irec ? '' : `
         const st = sf.status.value, pd = sf.paid_date.value;
         if (st === 'paid' && !(await confirmBox('入金済にしますか？'))) return;
         if (st === curSt) { showFlash('ステータスは変わっていません。', 'warn'); return; }
-        if (!setInvoiceStatus(raw, st, isYmd(pd) ? pd : null)) { showFlash('このステータスには変えられません。開封済になった請求書は、入金済にだけ変えられます。', 'err'); return; }
+        let why = null;
+        if (st === 'lost') { why = await askLost(yen(remain), today()); if (!why) return; }
+        if (!setInvoiceStatus(raw, st, why ? why.date : (isYmd(pd) ? pd : null), why ? why.reason : '')) { showFlash('このステータスには変えられません。開封済になった請求書は、入金済にだけ変えられます。', 'err'); return; }
         await save('ステータスを「' + STATUS_LABELS[st] + '」に変えました。');
       });
       on('#bizForm', 'submit', async (e) => {

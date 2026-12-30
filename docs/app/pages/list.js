@@ -1,9 +1,9 @@
 // 請求書の一覧（今までの index.php と同じ画面）
 import { store } from '../store.js';
 import { state, go, setFilter, once } from '../nav.js';
-import { needsCheck, isReconcile, statusOf, statusBadge, setInvoiceStatus, allowedStatuses, STATUS_LABELS } from '../logic.js';
+import { needsCheck, isReconcile, statusOf, statusBadge, setInvoiceStatus, allowedStatuses, isClosed, STATUS_LABELS } from '../logic.js';
 import { h, yen, today, slashDate, isYmd } from '../util.js';
-import { flash, showFlash, confirmBox, askDate } from '../ui.js';
+import { askLost, flash, showFlash, confirmBox, askDate } from '../ui.js';
 import { mountConsul } from '../consul.js';
 import { wireOutput } from '../pdf-save.js';
 
@@ -33,7 +33,7 @@ export function listPage() {
   for (const r of all) {
     const k = byBiz[r.business_id]; if (!k) continue;
     const st = statusOf(r);
-    if (r.status !== 'paid' && r.status !== 'draft') { k.unpaid += r.total - r.paid_amount; k.count_unpaid++; }
+    if (!isClosed(r)) { k.unpaid += r.total - r.paid_amount; k.count_unpaid++; }
     if (st === 'overdue' || st === 'reminded') k.overdue += r.total - r.paid_amount;
     if (r.status === 'paid' && String(r.paid_at || '').slice(0, 7) === ym) k.paid_month += r.total;
     if (r.status !== 'draft' && r.issue_date >= fyStart) k.fy += r.total;
@@ -41,14 +41,15 @@ export function listPage() {
   const sum = { unpaid: 0, overdue: 0, paid_month: 0, unopened: 0 };
   for (const r of rows) {
     const st = statusOf(r);
-    if (r.status !== 'paid' && r.status !== 'draft') sum.unpaid += r.total - r.paid_amount;
+    if (!isClosed(r)) sum.unpaid += r.total - r.paid_amount;
     if (st === 'overdue' || st === 'reminded') sum.overdue += r.total - r.paid_amount;
     if (r.status === 'paid' && String(r.paid_at || '').slice(0, 7) === ym) sum.paid_month += r.total;
     if (r.status === 'sent' && r.source_ref !== 'invoy') sum.unopened++;
   }
   rows = rows.filter((r) => {
     const st = statusOf(r);
-    if (filter === 'unpaid' && (r.status === 'paid' || r.status === 'draft')) return false;
+    if (filter === 'unpaid' && isClosed(r)) return false;
+    if (filter === 'lost' && r.status !== 'lost') return false;
     if (filter === 'overdue' && st !== 'overdue' && st !== 'reminded') return false;
     if (filter === 'reminded' && st !== 'reminded') return false;
     if (filter === 'draft' && r.status !== 'draft') return false;
@@ -103,6 +104,7 @@ export function listPage() {
   const qClients = store.db.clients.filter((c) => qIds.has(c.id)).sort((x, y) => x.name.localeCompare(y.name, 'ja'));
   const chips = rec ? { all: 'すべて', unpaid: '入金待ち', overdue: '期限超過', paid: '入金済' }
     : { all: 'すべて', unpaid: '未入金', overdue: '期限超過', draft: '下書き', sent: '送付済・開封済', paid: '入金済' };
+  if (filter === 'lost' || (bid ? all.filter((r) => r.business_id === bid) : all).some((r) => r.status === 'lost')) chips.lost = '回収不可'; // あるときだけ出す
   if (bid === 5) html += '<div id="consulBox"></div>'; // コンサル：スプレッドシートからの請求の状況
   html += `<form class="filters" id="filters">
     ${Object.entries(chips).map(([k, label]) => `<a href="#list" data-f="${k}" class="chip${filter === k ? ' on' : ''}">${label}</a>`).join('')}
@@ -216,7 +218,7 @@ export function listPage() {
       root.querySelector('#bulkMail').addEventListener('click', () => { const ids = checked(); if (ids.length) go('bulkmail-' + ids.join('-')); });
 
       // ステータスの表示をクリックすると、選び直せる
-      const names = { draft: '下書き', sent: '送付済', opened: '開封済', overdue: '期限超過', reminded: '督促済', paid: '入金済' };
+      const names = { draft: '下書き', sent: '送付済', opened: '開封済', overdue: '期限超過', reminded: '督促済', paid: '入金済', lost: '回収不可' };
       root.querySelectorAll('.st-pick').forEach((el) => el.addEventListener('click', (e) => {
         e.stopPropagation(); e.preventDefault(); close();
         menu = document.createElement('div');
@@ -232,11 +234,12 @@ export function listPage() {
           b.style.cssText = 'display:block;width:100%;text-align:left;border:0;background:none;padding:6px 10px;cursor:pointer;font:inherit';
           b.addEventListener('click', async () => {
             close();
-            let pd = null;
+            let pd = null, why = '';
             if (st === 'paid') { pd = await askDate('入金日', today()); if (!pd) return; }
             const inv = store.invoice(Number(el.dataset.id));
             if (st === curSt) return;
-            if (!setInvoiceStatus(inv, st, pd)) { showFlash('このステータスには変えられません。', 'err'); return; }
+            if (st === 'lost') { const a = await askLost(yen(inv.total - (inv.paid_amount || 0)), today()); if (!a) return; pd = a.date; why = a.reason; }
+            if (!setInvoiceStatus(inv, st, pd, why)) { showFlash('このステータスには変えられません。', 'err'); return; }
             await store.saveInvoice(inv);
             flash('1件のステータスを「' + names[st] + '」に変えました。'); hold(); go('list');
           });
