@@ -575,3 +575,8 @@ table.fixed-in input { width: 100%; }
 .pdf-src { position: fixed; left: -10000px; top: 0; width: 794px; visibility: visible; pointer-events: none; }
 .pdf-src .doc { --doc-zoom: 1; min-height: 0; }
 .pdf-src, .pdf-src * { font-family: GrowInvoicePdf !important; font-kerning: none; font-variant-numeric: normal !important; font-variant-ligatures: none; }
+
+/* 請求書の明細：在庫を数えている商品の行に出す「在庫から引く数」 */
+.stock-in { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.stock-in[hidden] { display: none; }
+.stock-in input { width: 64px; padding: 4px 6px; margin: 0; }

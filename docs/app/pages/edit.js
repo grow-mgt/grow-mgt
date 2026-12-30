@@ -3,6 +3,7 @@ import { store } from '../store.js';
 import { state, once, go } from '../nav.js';
 import { isReconcile, calcInvoice, nextNumber, priceInfo, refreshPaymentStatus } from '../logic.js';
 import { syncLinesFromInvoice } from '../kanri-logic.js';
+import { stockNameOf, defaultStockQty, stockLeft } from '../stock-logic.js';
 import { h, yen, num, today, nowUtc, addDays, endOfNextMonth, isYmd, randomToken } from '../util.js';
 import { flash, showFlash } from '../ui.js';
 
@@ -17,7 +18,8 @@ function rowHtml(it) {
       <div class="sub-fields"${sub ? '' : ' hidden'}>
         <input value="${h(it.ship_to || '')}" placeholder="納品先" class="ship">
         <input value="${h(it.item_date || '')}" placeholder="取引日" class="idate">
-      </div></td>
+      </div>
+      <div class="stock-in" hidden${it.stock_qty != null ? ' data-touched="1"' : ''}>在庫から引く数 <input value="${h(it.stock_qty ?? '')}" inputmode="decimal" class="r sqty"> <span class="sleft"></span></div></td>
     <td><input value="${h(qtyStr(it.qty))}" inputmode="decimal" class="r qty"></td>
     <td><input value="${h(it.unit || '')}" placeholder="個" class="unit"></td>
     <td><input value="${h(it.price ?? '')}" inputmode="numeric" class="r price"><span class="hint"></span></td>
@@ -191,13 +193,26 @@ ${locked ? '<p class="muted small">※入金記録がある請求書です。金
           if (name === '') continue;
           const rate = Number(tr.querySelector('.rate').value);
           const qtyRaw = tr.querySelector('.qty').value.replace(/,/g, '').trim();
-          out.push({ name, qty: qtyRaw === '' ? 1 : (parseFloat(qtyRaw) || 0), unit: tr.querySelector('.unit').value.trim(), price: Math.trunc(num(tr.querySelector('.price').value)),
+          const q = qtyRaw === '' ? 1 : (parseFloat(qtyRaw) || 0);
+          // 在庫から引く数は、数量と違うときだけ覚える
+          const sq = stockNameOf(name) ? num(tr.querySelector('.sqty').value) : null;
+          out.push({ ...(sq != null && sq !== defaultStockQty(name, q) ? { stock_qty: sq } : {}), name, qty: q, unit: tr.querySelector('.unit').value.trim(), price: Math.trunc(num(tr.querySelector('.price').value)),
             tax_rate: [10, 8, 0].includes(rate) ? rate : 10, product_id: Number(tr.querySelector('.pid').value) || null,
             item_date: tr.querySelector('.idate').value.trim(), ship_to: tr.querySelector('.ship').value.trim() });
         }
         return out;
       }
+      // 在庫を数えている商品（グランドコアなど）の行には、在庫から引く数を出す。ふつうは数量と同じ。「一式」のときだけ手で直す
+      function stockRow(tr) {
+        const box = tr.querySelector('.stock-in'), nm = tr.querySelector('.iname').value.trim(), good = stockNameOf(nm);
+        box.hidden = !good; if (!good) { delete box.dataset.touched; return; }
+        const el = tr.querySelector('.sqty');
+        if (!box.dataset.touched) el.value = defaultStockQty(nm, num(tr.querySelector('.qty').value));
+        const left = stockLeft(good, id || 0), over = left != null && num(el.value) > left;
+        const s = tr.querySelector('.sleft'); s.textContent = left == null ? '' : `（${good}の残り ${left}${over ? '：足りません' : ''}）`; s.className = 'sleft' + (over ? ' warn-text' : '');
+      }
       function recalc() {
+        [...tbody.rows].forEach(stockRow);
         const incl = form.tax_mode.value === 'include';
         const all = [];
         for (const tr of tbody.rows) {
@@ -231,6 +246,7 @@ ${locked ? '<p class="muted small">※入金記録がある請求書です。金
         const tr = e.target.closest('tr');
         if (e.target.classList.contains('iname') && byName.has(e.target.value.trim())) applyProduct(tr);
         if (e.target.classList.contains('price')) checkManual(tr);
+        if (e.target.classList.contains('sqty')) tr.querySelector('.stock-in').dataset.touched = '1';
       });
       clientSel.addEventListener('change', onClient);
       form.addEventListener('input', recalc);
