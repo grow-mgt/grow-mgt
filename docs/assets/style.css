@@ -561,3 +561,8 @@ table.list td.warn { color: #b45309; font-weight: 600; }
 table.fixed-in { margin-top: 6px; max-width: 760px; }
 table.fixed-in input { width: 100%; }
 .btn.submit-to { border-color: #2f6fde; color: #1f4fb5; background: #eef4ff; }
+
+/* 請求書は、行が少なくてもA4の紙1枚の形で見せる（空の行は doc.js が足す） */
+.doc { min-height: 1123px; }
+.doc-items tr.blank td { color: transparent; }
+@media print { .doc { min-height: 0; } }
