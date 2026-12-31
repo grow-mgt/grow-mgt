@@ -12,6 +12,9 @@ const future = (c) => c.start && c.start > today();
 const nm = (s) => String(s || '').normalize('NFKC').replace(/[\s様]/g, '');
 const mj = (m) => `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月`;
 let fresh = 0;
+// 大家さんから借りて、また貸ししている物件（転貸）：lease = { from 大家さん, rent 毎月の支払い（税込・水道代なども含む）, start, end, memo }
+const leaseOf = (p) => (p.lease && p.lease.from ? p.lease : null);
+const income = (p) => p.contracts.filter((c) => live(c)).reduce((x, c) => x + (Number(c.rent) || 0), 0);
 // 駐車場の番号の一覧。とびとびの番号（nos：「6-8, 10-13」）があればそれ、なければ 1〜台数
 function parseNos(text) {
   const out = [];
@@ -45,6 +48,7 @@ export function propsPage() {
   const list = store.ledger('prop').sort((a, b) => a.id - b.id), edit = store.canEdit();
   const parks = list.filter((p) => p.type === 'parking'), all = parks.reduce((a, p) => a + p.count, 0), used = (p) => p.contracts.filter((c) => live(c)).length;
   const free = parks.reduce((a, p) => a + Math.max(0, p.count - used(p)), 0), rent = list.reduce((a, p) => a + p.contracts.filter((c) => live(c)).reduce((x, c) => x + (Number(c.rent) || 0), 0), 0);
+  const pay = list.reduce((a, p) => a + (leaseOf(p) ? Number(leaseOf(p).rent) || 0 : 0), 0);
   const soon = list.flatMap((p) => p.contracts.filter((c) => live(c) && c.end && c.end <= addDays(today(), 60)).map((c) => ({ p, c }))).sort((a, b) => (a.c.end < b.c.end ? -1 : 1));
   const paid = (c) => { const m = paidTo(c.payer || c.name); return m ? mj(m) + '分まで' : '<span class="muted">記録なし</span>'; };
   const contracts = (p) => { const l = [...p.contracts].sort((a, b) => (Number(live(b)) - Number(live(a))) || String(a.unit).localeCompare(String(b.unit), 'ja', { numeric: true })); return l.length ? `<div class="table-wrap"><table class="list small"><thead><tr>${p.type === 'parking' ? '<th>番号</th>' : ''}<th>借りている人</th><th>状態</th><th class="r">月の賃料</th><th>契約の期間</th><th>入金</th><th>メモ</th><th></th></tr></thead><tbody>${l.map((c) => `<tr${live(c) || future(c) ? '' : ' style="opacity:.55"'}>${p.type === 'parking' ? `<td>${c.unit ? h(c.unit) + '番' : '<span class="muted">未定</span>'}</td>` : ''}<td><b>${h(c.name)}</b></td><td><span class="badge ${live(c) ? (c.end ? 'b-reminded' : 'b-paid') : future(c) ? 'b-sent' : ''}">${live(c) ? (c.end ? '終了予定' : '契約中') : future(c) ? 'これから' : '終了'}</span></td><td class="r">${yen(c.rent)}</td><td>${c.start ? h(slashDate(c.start)) : ''}〜${c.end ? h(slashDate(c.end)) : ''}</td><td>${paid(c)}</td><td class="muted">${h(c.memo || '')}</td><td class="r">${edit ? `<button class="btn small" data-con="${p.id}:${c.id}">直す</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''; };
@@ -58,12 +62,14 @@ export function propsPage() {
   <div class="lots">${unitsOf(p).map((u) => { const c = by.get(u), st = c ? (live(c) ? (c.end ? 'end' : 'on') : 'next') : ''; return `<button type="button" class="lot ${st}" ${edit ? (c ? `data-con="${p.id}:${c.id}"` : `data-add="${p.id}" data-unit="${u}"`) : 'disabled'}><b>${u}</b><span>${c ? h(c.name) : '空き'}</span>${st === 'end' ? `<small>${h(slashDate(c.end).slice(5))}まで</small>` : st === 'next' ? `<small>${h(slashDate(c.start).slice(5))}から</small>` : ''}</button>`; }).join('')}</div>
   ${no ? `<p class="small" style="color:var(--warn);margin:8px 0">借りている番号が分からない契約が${no}件あります。空きの台数には入れて数えていますが、上の図では「空き」に見えます。下の表の「直す」から番号を入れてください。</p>` : ''}${n > p.count ? '<div class="flash err">契約の数が、全部の台数より多くなっています。台数か契約を直してください。</div>' : ''}`
     : `<p style="margin:8px 0"><span class="badge ${n ? 'b-paid' : 'b-overdue'}">${n ? '賃貸中' : '空き'}</span></p>`}
+  ${leaseOf(p) ? `<div class="lease"><div><span>借りている人から</span><b>${yen(income(p))}</b></div><div><span>大家さんへ（${h(leaseOf(p).from)}）</span><b>− ${yen(leaseOf(p).rent)}</b></div><div><span>毎月の差額</span><b style="color:var(${income(p) >= leaseOf(p).rent ? '--ok' : '--danger'})">${yen(income(p) - leaseOf(p).rent)}</b></div>
+    <p class="small muted">大家さんとの契約：${leaseOf(p).start ? h(slashDate(leaseOf(p).start)) : ''}〜${leaseOf(p).end ? h(slashDate(leaseOf(p).end)) : ''}${leaseOf(p).memo ? '　' + h(leaseOf(p).memo) : ''}</p></div>` : ''}
   ${contracts(p)}${p.memo ? `<p class="small muted" style="margin:10px 0 0;white-space:pre-wrap">${h(p.memo)}</p>` : ''}</section>`;
   };
   const cand = candidates();
   const html = `
 <div class="head-row"><h1>物件・駐車場</h1>${edit && list.length ? '<div class="btns"><button class="btn" id="newProp">＋ 物件を足す</button></div>' : ''}</div>
-${list.length ? `<div class="stats"><div class="stat"><span>管理している物件</span><b>${list.length}件</b></div><div class="stat${free ? ' warn' : ' ok'}"><span>駐車場の空き</span><b>${nf(free)}台 <small>／ 全${nf(all)}台</small></b></div><div class="stat"><span>月の賃料（契約中の合計）</span><b>${yen(rent)}</b></div><div class="stat"><span>60日以内に終わる契約</span><b>${soon.length}件</b></div></div>
+${list.length ? `<div class="stats"><div class="stat"><span>管理している物件</span><b>${list.length}件</b></div><div class="stat${free ? ' warn' : ' ok'}"><span>駐車場の空き</span><b>${nf(free)}台 <small>／ 全${nf(all)}台</small></b></div><div class="stat"><span>月の賃料（契約中の合計）</span><b>${yen(rent)}${pay ? ` <small>支払いを引くと ${yen(rent - pay)}</small>` : ''}</b></div><div class="stat"><span>60日以内に終わる契約</span><b>${soon.length}件</b></div></div>
 ${soon.length ? `<div class="flash warn">まもなく空きます：${soon.map(({ p, c }) => `${h(p.name)}${c.unit ? ' ' + h(c.unit) + '番' : ''}（${h(c.name)}・${h(slashDate(c.end))}まで）`).join('、')}</div>` : ''}${list.map(card).join('')}`
     : `<div class="card"><h2 style="margin-top:0">はじめに、物件を入れます</h2>${cand.length ? '<p>家賃の入金の記録から、物件と借りている人を作れます。駐車場の台数だけ入れてください。</p>' : '<p>管理している物件を、1つずつ足してください。</p>'}<div class="btn-row">${edit ? `${cand.length ? '<button class="btn primary" id="fromRent">家賃の記録から作る</button>' : ''}<button class="btn" id="newProp">自分で足す</button>` : ''}</div></div>`}`;
   return { title: '物件・駐車場', active: 'props', bizTabs: false, html, mount(root) {
@@ -98,12 +104,17 @@ function editProp(old) {
   const p = old || { type: 'parking', name: '', count: '', address: '', memo: '' };
   const f = formBox(`<h2 style="margin-top:0">${old ? '物件を直す' : '物件を足す'}</h2><label>種類<select name="type"><option value="parking"${p.type === 'parking' ? ' selected' : ''}>駐車場</option><option value="building"${p.type !== 'parking' ? ' selected' : ''}>店舗・部屋・土地</option></select></label>
     <label>物件の名前<input name="name" value="${h(p.name)}" required></label><label data-count>全部の台数<input name="count" inputmode="numeric" value="${h(p.count)}"></label><label data-count>番号がとびとびのとき<input name="nos" value="${h(p.nos || '')}" placeholder="例：6-8, 10-13, 15-18（1番から順番なら空のまま）"></label><label>住所<input name="address" value="${h(p.address || '')}"></label><label>メモ<textarea name="memo" rows="2">${h(p.memo || '')}</textarea></label>
+    <details${leaseOf(p) ? ' open' : ''} style="margin-top:10px"><summary>大家さんから借りている物件（転貸）のとき</summary><label>大家さん<input name="lfrom" value="${h((p.lease || {}).from || '')}"></label><label>毎月の支払い（税込・水道代なども含む）<input name="lrent" inputmode="numeric" value="${(p.lease || {}).rent ? nf(p.lease.rent) : ''}"></label>
+    <div class="grid2"><label>契約の始まり<input type="date" name="lstart" value="${h((p.lease || {}).start || '')}"></label><label>契約の終わり<input type="date" name="lend" value="${h((p.lease || {}).end || '')}"></label></div><label>契約のメモ<input name="lmemo" value="${h((p.lease || {}).memo || '')}"></label></details>
     ${old ? '<p style="margin:10px 0 0"><button type="button" class="btn small danger" data-del>この物件を消す</button></p>' : ''}${btns('保存')}`, async (f, close) => {
     const base = old ? await newest(old.id) : blank(), type = f.type.value; if (!f.name.value.trim()) throw new Error('物件の名前を入れてください。');
     const nos = type === 'parking' ? f.nos.value.trim() : '', got = parseNos(nos), count = type !== 'parking' ? 1 : got.length ? got.length : lots(f.count.value);
     const units = unitsOf({ nos, count }), over = type === 'parking' && base.contracts.find((c) => (live(c) || future(c)) && c.unit && !units.includes(String(c.unit)));
     if (over) throw new Error(`${over.unit}番に契約があるので、その番号はなくせません。先に契約の番号を直してください。`);
-    await done({ ...base, type, name: f.name.value.trim(), count, nos, address: f.address.value.trim(), memo: f.memo.value.trim() }, '物件を保存しました。', close);
+    const lrent = f.lrent.value.trim() ? toIntOrNull(f.lrent.value) : 0; if (lrent == null || lrent < 0) throw new Error('大家さんへの支払いを、数字で入れてください。');
+    if (lrent && !f.lfrom.value.trim()) throw new Error('大家さんの名前を入れてください。');
+    const lease = f.lfrom.value.trim() ? { from: f.lfrom.value.trim(), rent: lrent, start: f.lstart.value, end: f.lend.value, memo: f.lmemo.value.trim() } : null;
+    await done({ ...base, lease, type, name: f.name.value.trim(), count, nos, address: f.address.value.trim(), memo: f.memo.value.trim() }, '物件を保存しました。', close);
   });
   const sync = () => { f.querySelectorAll('[data-count]').forEach((x) => { x.hidden = f.type.value !== 'parking'; }); }; f.type.addEventListener('change', sync); sync();
   const d = f.querySelector('[data-del]'); if (d) d.addEventListener('click', async () => { document.getElementById('appDialog').close(); if (!(await confirmBox(`「${old.name}」と、入っている契約${old.contracts.length}件を消します。元には戻せません。`, '消す'))) return; try { await store.deleteLedger(old.id); flash('物件を消しました。'); go('props'); } catch (e) { showFlash('消せませんでした：' + e.message, 'err'); } });
