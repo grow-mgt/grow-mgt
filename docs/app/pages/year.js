@@ -25,7 +25,7 @@ function detailOf(R) {
       ${d.bad.some((v) => v) ? `<tr class="r-sub"><td></td><td class="small muted">貸し倒れ</td>${cells(d.bad)}<td class="r b">${nf(sum(d.bad))}</td></tr>` : ''}
       <tr class="r-sub"><td></td><td class="small"><b>純利益</b></td>${d.net.map((v) => `<td class="r b${v == null ? ' zero' : (v < 0 ? ' warn' : '')}">${v == null ? '-' : nf(v)}</td>`).join('')}<td class="r b${nsum < 0 ? ' warn' : ''}">${nf(nsum)}</td></tr>
       <tr class="r-sub"><td></td><td class="small muted">純利益率</td>${d.net.map((v, i) => `<td class="r${v == null || !d.sl[i] ? ' zero' : ''}">${v == null || !d.sl[i] ? '-' : pct(Math.round(v / d.sl[i] * 1000) / 10)}</td>`).join('')}<td class="r b">${ssum ? pct(Math.round(nsum / ssum * 1000) / 10) : '-'}</td></tr>`; };
-  const profitRows = (id) => { const { cost, stock, counted, prof, year: profYear } = pd[id]; if (!cost.some((v) => v) && !stock) return ''; return `
+  const profitRows = (id) => { const { free, cost, stock, counted, prof, year: profYear } = pd[id]; if (!cost.some((v) => v) && !stock && !free) return ''; return `
       <tr class="r-sub"><td></td><td class="small muted">仕入（税込）</td>${cells(cost)}<td class="r b">${nf(sum(cost))}</td></tr>${stock ? `
       <tr class="r-sub"><td></td><td class="small muted">月末の在庫</td>${cells(stock.end.map((v, i) => (months[i] <= td.slice(0, 7) ? v : 0)))}<td class="r b" title="いちばん新しい在庫">${nf(stock.last)}</td></tr>${(counted ? counted.goods : []).map((g) => { const n = months.map((m) => (m <= td.slice(0, 7) && m >= g.buys[0].m ? g.left(m) : null)); return `
       <tr class="r-sub"><td></td><td class="small muted">└ ${h(g.name)}の数</td>${n.map((v) => `<td class="r${v == null ? ' zero' : (v < 0 ? ' warn' : '')}">${v == null ? '-' : nf(v)}</td>`).join('')}<td class="r b${g.left(months[11]) < 0 ? ' warn' : ''}">${nf(g.left(months[11]))}</td></tr>`; }).join('')}
@@ -199,7 +199,7 @@ ${profitOn && left > 0 ? `<p class="flash warn">粗利と利益率は、仕入�
   <span class="muted small">集計の基準：</span>
   ${Object.entries({ target: '対象月（◯月分）', issue: '発行月', paid: '入金月' }).map(([k, l]) => `<a class="chip${basis === k ? ' on' : ''}" href="#year" data-basis="${k}">${l}</a>`).join('')}
 </div>
-<p class="small muted">${h(R.label)}で集計した${mainWord}です。下書きは入れていません。${profitOn ? '在庫を数えている事業の「仕入」は、売れた分だけです。' : '粗利は、「対象月」を選ぶと出ます。'}</p>`;
+<p class="small muted">${h(R.label)}で集計した${mainWord}です。下書きは入れていません。${profitOn ? '在庫を数えている事業の「仕入」は、売れた分だけです。コンサルと「その他」は仕入のない事業なので、売上をそのまま粗利に数えています。' : '粗利は、「対象月」を選ぶと出ます。'}</p>`;
 
   return { title: '年次集計', active: 'year', html, mount(root) {
     const on = (s, fn) => root.querySelectorAll(s).forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); fn(el); }));

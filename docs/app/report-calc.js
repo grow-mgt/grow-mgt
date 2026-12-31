@@ -22,6 +22,9 @@ export function stockOf(row, months, cost) {
   return { end, used, entered, last: open };
 }
 
+// 仕入のない事業。売上をそのまま粗利に数える（仕入を入れた月があれば、その分は引く）
+export const noCost = (b) => /^(コンサル|その他)$/.test(b.name);
+
 /** fy：年度、basis：target 対象月／issue 発行月／paid 入金月、bid：事業（0 は全部） */
 export function calcReport(fy, basis = 'target', bid = 0) {
   const td = today();
@@ -106,16 +109,17 @@ export function calcReport(fy, basis = 'target', bid = 0) {
     // 数で数えている商品がある事業は、請求書から逆算した在庫を使う（手で入れた在庫は使わない）
     const counted = countedStock(b.id);
     const stock = stockOf(counted ? counted.row : stocks[b.id], months, cost);
-    if (!cost.some((v) => v) && !hasNet && !stock) continue;
+    const free = !stock && noCost(b);
+    if (!cost.some((v) => v) && !hasNet && !stock && !(free && sl.some((v) => v))) continue;
     // 月末の在庫を入れている事業は、仕入をそのまま引かず「売れた分の仕入」（前の月の在庫 + 仕入 - 月末の在庫）を引く
     const used = stock ? stock.used : cost;
     const net = months.map((_, i) => (sl[i] || used[i] || extra[i] || fixedSum[i] || bad[i] ? sl[i] - used[i] - extra[i] - fixedSum[i] - bad[i] : null));
     // 在庫を入れた月は、売上か売れた分の仕入のどちらかがあれば粗利を出す。入れていない月は、両方あるときだけ（入れ忘れで利益が大きく見えないように）
-    const both = months.map((_, i) => (stock && stock.entered[i] ? !!(sl[i] || used[i]) : sl[i] > 0 && used[i] > 0));
+    const both = months.map((_, i) => (free ? !!(sl[i] || cost[i]) : stock && stock.entered[i] ? !!(sl[i] || used[i]) : sl[i] > 0 && used[i] > 0));
     const rate = (a, c) => ({ profit: a - c, rate: a ? Math.round((a - c) / a * 1000) / 10 : null });
-    pd[b.id] = { cost, stock, counted, extra, bad, fixed, fixedSum, hasNet, net, sl,
-      prof: months.map((_, i) => (stock ? (both[i] ? rate(sl[i], used[i]) : { profit: null, rate: null }) : profitOf(sl[i], cost[i]))),
-      year: stock ? (both.some((v) => v) ? rate(sum(sl.filter((_, i) => both[i])), sum(used.filter((_, i) => both[i]))) : { profit: null, rate: null })
+    pd[b.id] = { free, cost, stock, counted, extra, bad, fixed, fixedSum, hasNet, net, sl,
+      prof: months.map((_, i) => (stock || free ? (both[i] ? rate(sl[i], used[i]) : { profit: null, rate: null }) : profitOf(sl[i], cost[i]))),
+      year: stock || free ? (both.some((v) => v) ? rate(sum(sl.filter((_, i) => both[i])), sum(used.filter((_, i) => both[i]))) : { profit: null, rate: null })
         : profitOf(sum(sl.filter((_, i) => cost[i] > 0)), sum(cost.filter((_, i) => sl[i] > 0))) };
   }
   // 仕入が入っていないので粗利を出せない月（売上はある）
@@ -123,7 +127,7 @@ export function calcReport(fy, basis = 'target', bid = 0) {
   if (basis === 'target') for (const b of bizList) {
     const sl = rowOf(sales, b.id), d = pd[b.id];
     missing[b.id] = months.filter((_, i) => sl[i] > 0 && !(d && d.prof[i].profit != null));
-    noSales[b.id] = d && !d.stock ? months.filter((_, i) => d.cost[i] > 0 && !(sl[i] > 0)) : [];
+    noSales[b.id] = d && !d.stock && !d.free ? months.filter((_, i) => d.cost[i] > 0 && !(sl[i] > 0)) : [];
     matched[b.id] = d ? sum(sl.filter((_, i) => d.prof[i].profit != null)) : 0;
   }
   return { td, fy, basis, bid, months, sales, ex, paid, unpaidNow, noBreak, manualUsed, manualSales, extraCost, fixedCosts, stocks, purchases, autoBuy, pd, bizList, rowOf, sum, label, mLabel, tot, max, clients, cells, mainWord, missing, matched, noSales };
