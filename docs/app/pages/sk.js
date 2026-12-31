@@ -15,7 +15,7 @@ export function skPage(ym = '') {
   if (nav.biz !== biz.id) setBiz(biz.id);
   const m = sk.master();
   if (!m) return masterPage();
-  if (ym && (!work.data || work.data.ym !== ym)) return { title: '読み込み中', active: 'list', html: '<p class="muted">保存してある明細を読んでいます…</p>', async mount() {
+  if (ym && (!work.data || work.data.ym !== ym)) return { title: '読み込み中', active: 'sk', html: '<p class="muted">保存してある明細を読んでいます…</p>', async mount() {
     try { const d = await sk.loadMonth(ym); if (d) { open(d); go('sk'); } else { flash(`${sk.jpMonth(ym)}分の明細は、まだ読み込んでいません。`, 'warn'); go('sk'); } } catch (e) { flash(e.message, 'err'); go('sk'); }
   } };
   return work.data ? planPage(m) : loadPage(m);
@@ -23,7 +23,7 @@ export function skPage(ym = '') {
 
 /* ---------- はじめの1回：取引先の対応表 ---------- */
 function masterPage() {
-  return { title: 'スマート介護の請求書を作る', active: 'list', html: `
+  return { title: 'スマート介護の請求書を作る', active: 'sk', html: `
 <p class="crumb"><a href="#list">請求書</a> ›</p>
 <h1>スマート介護の請求書を作る</h1>
 <form class="card form narrow-wide" id="mForm">
@@ -40,7 +40,7 @@ function masterPage() {
 /* ---------- データを読み込む ---------- */
 function loadPage(m) {
   const list = sk.months();
-  return { title: 'スマート介護の請求書を作る', active: 'list', html: `
+  return { title: 'スマート介護の請求書を作る', active: 'sk', html: `
 <p class="crumb"><a href="#list">請求書</a> ›</p>
 <h1>スマート介護の請求書を作る</h1>
 <form class="card form narrow-wide" id="fForm">
@@ -109,7 +109,7 @@ ${p.groups.map((g) => { const [cls, label] = state(g), gr = g.tax.base ? (g.tax.
   <td class="small">${g.pay === 'debit' ? '口座振替' : '振込'}${g.via ? '<br>' + h(g.via) : ''}</td><td class="r">${yen(g.tax.total)}</td><td class="r"${gr < 5 ? ' style="color:#c0392b"' : ''}>${gr.toFixed(1)}%</td><td><span class="badge ${cls}">${h(label)}</span></td>
   <td class="r" style="white-space:nowrap">${p.ok ? `<button class="btn small" data-pdf="${h(g.no)}">請求書＋明細</button> ${g.people ? `<button class="btn small" data-res="${h(g.no)}">入居者別</button> ` : ''}` : ''}<button class="btn small" data-edit="${h(g.no)}">宛先</button></td></tr>`; }).join('')}
 </table></div>`;
-  return { title: `スマート介護 ${month}分`, active: 'list', html, mount(root) {
+  return { title: `スマート介護 ${month}分`, active: 'sk', html, mount(root) {
     const on = (s, ev, fn) => { const el = root.querySelector(s); if (el) el.addEventListener(ev, fn); };
     const say = (t) => { const el = root.querySelector('#msg'); if (el) el.textContent = t; };
     const save = (blob, name) => {

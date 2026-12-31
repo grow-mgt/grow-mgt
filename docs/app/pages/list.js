@@ -87,8 +87,6 @@ export function listPage() {
       <h1>${h(B.name)} <span class="muted small">の${word}</span></h1>
       <div class="btns">
         ${bid === 1 ? `<a class="btn" href="#cbm">CBMの請求書から作る</a>` : ''}
-        ${/^不動産/.test(B.name) ? `<a class="btn" href="#props">物件・駐車場の空き</a>` : ''}${/節電/.test(B.name) ? `<a class="btn" href="#stock">在庫の入出庫</a>` : ''}
-        ${/^スマート介護/.test(B.name) ? `<a class="btn" href="#sk">ジョインテックスのデータから作る</a>` : ''}
         ${rec ? `<a class="btn" href="#expect">毎月の入金予定をまとめて作る</a>` : `<a class="btn" href="#fixed">毎月の固定の請求をまとめて作る</a>`}
         <a class="btn primary" href="#new">＋ ${word}を作る</a>
       </div>

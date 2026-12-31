@@ -22,23 +22,25 @@ export function stockPage() {
   <p class="small muted" style="margin:8px 0 0">入庫 ${nf(g.in)} − 販売 ${nf(g.sold)}${g.other ? ` − その他の出庫 ${nf(g.other)}` : ''} ＝ <b>${nf(g.left)}</b>${g.lent > 0 ? `　／　貸出・サンプルに出ている数 ${nf(g.lent)}` : ''}</p>
   ${g.left < 0 ? '<div class="flash err" style="margin:12px 0 0">在庫がマイナスです。入庫の入れ忘れがないか、確かめてください。</div>' : ''}
   ${g.unbilled.length ? `<div class="flash warn" style="margin:12px 0 0">出庫したのに、請求書がまだのものがあります：${g.unbilled.map((p) => `${h(p.label)} ${nf(p.unbilled)}個`).join('、')}</div>` : ''}
-  ${g.noCost.length ? `<div class="flash warn" style="margin:12px 0 0">仕入れ値がまだ入っていない入庫が${g.noCost.length}件あります。入れるまで、月次集計の仕入と在庫には入りません（下の表の「直す」から入れます）。</div>` : ''}
-  <div class="table-wrap" style="margin-top:14px"><table class="list small"><thead><tr><th>日付</th><th>動き</th><th class="r">数</th><th>相手・出した先</th><th>担当</th><th>メモ</th><th></th></tr></thead><tbody>
+  ${g.noCost.length ? `<div class="flash warn" style="margin:12px 0 0">仕入れ値がまだ入っていない入庫が${g.noCost.length}件あります。入れるまで、集計の仕入と在庫には入りません（下の表の「直す」から入れます）。</div>` : ''}
+  <h3 class="mini-h">最近の動き</h3>
+  <div class="table-wrap cut" data-cut><table class="list small"><thead><tr><th>日付</th><th>動き</th><th class="r">数</th><th>相手・出した先</th><th>担当</th><th>メモ</th><th></th></tr></thead><tbody>
   ${g.rows.map((r) => `<tr><td>${r.month ? h(r.date.slice(0, 7).replace('-', '/')) : h(slashDate(r.date))}</td>
     <td><span class="badge ${r.dir === 'in' ? 'b-paid' : 'b-sent'}">${r.dir === 'in' ? '入庫' : '出庫'}</span> ${h((r.dir === 'in' ? IN_WHY : OUT_WHY)[r.why] || '')}</td>
     <td class="r"><b>${r.dir === 'in' ? '＋' : '−'}${nf(r.qty)}</b></td><td>${h(r.to || '')}</td><td>${h(r.who || '')}</td>
-    <td class="muted">${r.src === 'invoice' ? `請求書 <a href="#invoice-${r.invoice}">${h(r.number)}</a> から自動` : r.src === 'buy' ? '月次集計で入れた仕入' : h(r.memo || '')}${r.dir === 'in' && r.why === 'buy' && Number(r.cost) > 0 ? ` <span class="muted">1つ ${yen(r.cost)}</span>` : ''}</td>
+    <td class="muted">${r.src === 'invoice' ? `請求書 <a href="#invoice-${r.invoice}">${h(r.number)}</a> から自動` : r.src === 'buy' ? '年次集計で入れた仕入' : h(r.memo || '')}${r.dir === 'in' && r.why === 'buy' && Number(r.cost) > 0 ? ` <span class="muted">1つ ${yen(r.cost)}</span>` : ''}</td>
     <td class="r">${r.src === 'hand' && edit ? `<button class="btn small" data-fix="${r.id}">直す</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">まだ動きがありません</td></tr>'}
-  </tbody></table></div></section>`;
+  </tbody></table></div>${g.rows.length > 5 ? `<button type="button" class="btn small mt" data-all>全部見る（${g.rows.length}件）</button>` : ''}</section>`;
   const html = `
 <div class="head-row"><h1>在庫</h1>${edit ? '<div class="btns"><button class="btn" id="newGood">＋ 新しい商品を入庫する</button></div>' : ''}</div>
 ${goods.map(card).join('') || '<div class="empty">在庫を数えている商品は、まだありません。<br>「新しい商品を入庫する」から始めてください。</div>'}
-<p class="small muted">請求書を発行すると、品名に商品名が入っている分を自動で引きます。先に「販売・納品」で出庫してあっても、同じお客様の分は2回引きません。<br>貸出・破損・数え直しは、この画面の在庫だけに入ります。月次集計の在庫は、仕入れの入庫と請求書だけで計算します。</p>`;
+<p class="small muted">請求書を発行すると、品名に商品名が入っている分を自動で引きます。先に「販売・納品」で出庫してあっても、同じお客様の分は2回引きません。<br>貸出・破損・数え直しは、この画面の在庫だけに入ります。集計の在庫は、仕入れの入庫と請求書だけで計算します。</p>`;
   return { title: '在庫', active: 'stock', bizTabs: false, html, mount(root) {
     // ほかの人が入れた分を読み直す（続けて何度も読みに行かない）
     if (Date.now() - fresh > 5000) { fresh = Date.now(); store.refreshLedger().then((c) => { const d = document.getElementById('appDialog'); if (c && location.hash === '#stock' && !(d && d.open)) go('stock'); }).catch(() => {}); }
     root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { const n = b.closest('[data-name]').dataset.name; if (b.dataset.act === 'count') recount(n); else move(b.dataset.act, n); }));
     root.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', () => { const r = store.ledger('stock').find((x) => x.id === Number(b.dataset.fix)); if (r) move(r.dir, r.name, r); }));
+    root.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => { b.previousElementSibling.classList.remove('cut'); b.remove(); }));
     const ng = root.querySelector('#newGood'); if (ng) ng.addEventListener('click', () => move('in', ''));
   } };
 }

@@ -1,12 +1,12 @@
 // 卸先別の年間管理表（今までのスプレッドシート「卸先別_年間管理表」と同じ形）
 import { store } from '../store.js';
-import { go } from '../nav.js';
-import { h, nf, today } from '../util.js';
+import { go, once } from '../nav.js';
+import { h, nf, yen, today } from '../util.js';
 import { flash, showFlash } from '../ui.js';
 import { exportCsv, mailCsv } from '../export.js';
 import { buildKanri, kanriTable, kanriProfit, linesTable, parseAnnual, importAnnual, setManual, setAlias, ymLabel, tabYm, inTax, DEFAULT_GROUP } from '../kanri-logic.js';
 
-const sel = { fy: 0, ym: '' };
+const sel = { fy: 0, ym: '', table: false };
 const HOW = { guess: '名前が似ているので、この行に入れています（要確認）', none: '管理表に同じ名前の行がありません（新しい行として下に出しています）' };
 
 export function kanriPage() {
@@ -28,9 +28,12 @@ export function kanriPage() {
   const pf = kanriProfit(k);
   const pct = (v) => (v == null ? '-' : v.toFixed(1) + '%');
 
+  // いちばん新しい、仕入のある月と、金額の多い順
+  let li = -1; pf.cost.forEach((v, i) => { if (v > 0) li = i; });
+  const rank = k.groups.flatMap((g) => g.rows.map((r) => ({ ...r, group: g.name, year: sum(r.vals.map(inTax)) }))).filter((r) => r.year > 0).sort((a, b) => b.year - a.year);
   const html = `
 <div class="head-row">
-  <h1>年次集計 <span class="muted small">${fy}年度（${fy}年4月〜${fy + 1}年3月）・CBM</span> <span class="badge warn" style="font-size:13px">税込表示</span></h1>
+  <h1>卸先別の仕入 <span class="muted small">${fy}年度（${fy}年4月〜${fy + 1}年3月）</span> <span class="badge warn" style="font-size:13px">税込表示</span></h1>
   <div class="btns">
     <button class="btn small" data-fy="${fy - 1}">← ${fy - 1}年度</button>
     <button class="btn small" data-fy="${fy + 1}">${fy + 1}年度 →</button>
@@ -38,8 +41,6 @@ export function kanriPage() {
     <button class="btn small" id="kMail"${empty ? ' disabled' : ''}>CSVをメールで送る</button>
   </div>
 </div>
-<p class="small muted">卸先ごとの金額は、CBMからの仕入れ（明細の 数量×単価 を卸先ごとに足したもの・税込）です。請求書を手で直すと、明細とこの表にも反映されます。下の「売上」は、CBMの請求書（下書きを除く）を件名の「◯月分」で集計したものです。</p>
-
 ${k.noRows && !empty ? '<div class="flash warn" style="position:static">今までのスプレッドシートの年間管理表を、まだ取り込んでいません。いまは読み込み済の明細の月だけが出ています。下の「スプレッドシートの年間管理表を取り込む」から取り込むと、卸先の並び・グループ・過去の月の金額が入ります。</div>' : ''}
 ${k.pending.length ? `
 <section class="card form">
@@ -54,7 +55,19 @@ ${k.pending.length ? `
   </tbody></table>
 </section>` : ''}
 
-${empty ? '<div class="empty">年次集計はまだ空です。下の「スプレッドシートの年間管理表を取り込む」から今までの表を入れるか、<a href="#cbm">CBMの明細</a>を読み込んでください。</div>' : `
+${empty ? '' : `<div class="stats">
+  <div class="stat"><span>${li < 0 ? '' : ymLabel(k.months[li]) + '分の'}仕入</span><b>${li < 0 ? '-' : yen(pf.cost[li])}</b></div>
+  <div class="stat"><span>${li < 0 ? '' : ymLabel(k.months[li]) + '分の'}売上</span><b>${li < 0 || !pf.sales[li] ? '-' : yen(pf.sales[li])}</b></div>
+  <div class="stat ok"><span>${li < 0 ? '' : ymLabel(k.months[li]) + '分の'}粗利</span><b>${li < 0 || pf.per[li].profit == null ? '-' : `${yen(pf.per[li].profit)} <small>${pct(pf.per[li].rate)}</small>`}</b></div>
+  <div class="stat"><span>${fy}年度の粗利</span><b>${pf.year.profit == null ? '-' : `${yen(pf.year.profit)} <small>${pct(pf.year.rate)}</small>`}</b></div>
+</div>
+<h2>仕入の多い卸先 <span class="muted small">税込・${fy}年度の合計が多い順</span></h2>
+<div class="table-wrap cut10"><table class="list small rank"><thead><tr><th>卸先</th><th class="r">${li < 0 ? '' : ymLabel(k.months[li])}</th><th class="r">年度の合計</th><th class="bar"></th></tr></thead><tbody>
+${rank.map((r) => `<tr><td>${h(r.name)}<small class="muted"> ${h(r.group)}</small></td><td class="r">${li >= 0 && r.vals[li] ? nf(inTax(r.vals[li])) : '-'}</td><td class="r"><b>${nf(r.year)}</b></td><td class="bar"><i style="width:${Math.max(1, Math.round(r.year / rank[0].year * 100))}%"></i></td></tr>`).join('')}
+</tbody></table></div>${rank.length > 10 ? `<button type="button" class="btn small mt" data-all>全部見る（${rank.length}件）</button>` : ''}`}
+${empty ? '<div class="empty">卸先別の仕入はまだ空です。下の「スプレッドシートの年間管理表を取り込む」から今までの表を入れるか、<a href="#cbm">CBMの明細</a>を読み込んでください。</div>' : `
+<details class="card" id="kTable" style="margin-top:22px"${sel.table || sel.ym ? ' open' : ''}><summary><b>1年の表</b> <span class="small muted">卸先ごとの、月ごとの金額と粗利</span></summary>
+<p class="small muted">卸先ごとの金額は、CBMからの仕入れ（明細の 数量×単価 を卸先ごとに足したもの・税込）です。請求書を手で直すと、明細とこの表にも反映されます。下の「売上」は、CBMの請求書（下書きを除く）を件名の「◯月分」で集計したものです。</p>
 <div class="table-wrap">
 <table class="list report kanri">
   <thead>
@@ -81,6 +94,7 @@ ${curTab ? (() => { const t = linesTable(curTab); return `
   <thead><tr>${t[0].map((c, i) => `<th${i >= 3 ? ' class="r"' : ''}>${h(c)}</th>`).join('')}</tr></thead>
   <tbody>${t.slice(1).map((r) => `<tr><td>${h(r[0])}</td><td>${h(r[1])}</td><td>${h(r[2])}</td><td class="r">${nf(r[3])}</td><td class="r">${r[4] === '' ? '-' : nf(r[4])}</td><td class="r">${nf(r[5])}</td></tr>`).join('')}</tbody>
 </table></div>`; })() : (tabs.length && !empty ? '<p class="small muted mt">「粗利」は 売上 − 仕入、「利益率」は 粗利 ÷ 売上 です（どちらも税込）。売上か仕入のどちらかがまだない月は「-」にして、年間の粗利にも入れていません。月の名前を押すと、その月の明細が下に出ます。</p>' : '')}
+${empty ? '' : '</details>'}
 
 <details class="card form" style="margin-top:22px"${empty || k.noRows ? ' open' : ''}>
   <summary><b>スプレッドシートの年間管理表を取り込む</b> <span class="small muted">今までの表の金額を、まとめて入れます</span></summary>
@@ -90,20 +104,22 @@ ${curTab ? (() => { const t = linesTable(curTab); return `
 </details>`;
 
   return {
-    title: '年次集計', active: 'kanri', html,
+    title: '卸先別の仕入', active: 'kanri', html,
     mount(root) {
-      const fileBase = `年次集計_${fy}年度`;
+      const fileBase = `卸先別の仕入_${fy}年度`;
       root.querySelectorAll('[data-fy]').forEach((b) => b.addEventListener('click', () => { sel.fy = Number(b.dataset.fy); sel.ym = ''; go('kanri'); }));
-      root.querySelectorAll('a[data-ym]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); sel.ym = a.dataset.ym; go('kanri'); }));
+      root.querySelectorAll('a[data-ym]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); sel.ym = a.dataset.ym; sel.table = true; once.keepTop = 130; once.keepSel = '#kTable'; go('kanri'); }));
       const on = (id, fn) => { const el = root.querySelector(id); if (el) el.addEventListener('click', fn); };
       on('#kCsv', () => exportCsv(kanriTable(k), fileBase + '.csv'));
       on('#kLinesCsv', () => exportCsv(linesTable(curTab), `CBM明細_${ymLabel(sel.ym)}.csv`));
       on('#kMail', () => {
         const files = [{ name: fileBase + '.csv', table: kanriTable(k) }];
         if (curTab) files.push({ name: `CBM明細_${ymLabel(sel.ym)}.csv`, table: linesTable(curTab) });
-        mailCsv({ title: '年次集計をメールで送る', files, subject: `【${store.setting('company') || 'GROW'}】年次集計（${fy}年度）`,
-          body: `お疲れさまです。\n\n年次集計（${fy}年度）をCSVでお送りします。\nご確認をお願いいたします。` });
+        mailCsv({ title: '卸先別の仕入をメールで送る', files, subject: `【${store.setting('company') || 'GROW'}】卸先別の仕入（${fy}年度）`,
+          body: `お疲れさまです。\n\n卸先別の仕入（${fy}年度）をCSVでお送りします。\nご確認をお願いいたします。` });
       });
+      const kt = root.querySelector('#kTable'); if (kt) kt.addEventListener('toggle', () => { sel.table = kt.open; });
+      on('[data-all]', (e) => { root.querySelector('.cut10').classList.remove('cut10'); e.target.remove(); });
       // 明細のない月：黄色の欄に入れた金額を保存する
       root.querySelectorAll('.kanri-in').forEach((inp) => inp.addEventListener('change', async () => {
         const raw = inp.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[,¥￥円\s]/g, '');

@@ -598,3 +598,31 @@ table.fixed-in input { width: 100%; }
 @media (min-width: 761px) { .top { height: auto; min-height: 52px; padding-top: 6px; padding-bottom: 6px; } .top nav { flex-wrap: wrap; overflow-x: visible; } }
 @media (min-width: 761px) and (max-width: 1240px) { .top nav { gap: 0; } .top nav a { padding: 5px 8px; font-size: 13px; } }
 .stat b small { font-size: 12px; display: inline-block; }
+
+/* 事業の中のメニュー */
+.sub-tabs { background: #fafbfc; border-bottom: 1px solid var(--line); }
+.sub-tabs .biz-in { gap: 6px; padding-top: 8px; padding-bottom: 8px; align-items: center; }
+.sub-tabs span { font-size: 12px; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+.sub-tabs a { padding: 6px 14px; border-radius: 999px; color: var(--ink); font-size: 13.5px; white-space: nowrap; }
+.sub-tabs a:hover { background: #eef0f4; text-decoration: none; }
+.sub-tabs a.on { background: #e8eefc; color: var(--accent); font-weight: 700; }
+/* 月次・年次集計：事業ごとの行 */
+.yrs { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.yr + .yr { border-top: 1px solid var(--line); }
+.yr-row { font: inherit; color: inherit; width: 100%; background: none; border: 0; cursor: pointer; padding: 13px 16px; display: grid; grid-template-columns: minmax(130px, 1.3fr) 1.2fr 1.1fr 1.2fr .7fr 1.2fr; gap: 6px 14px; align-items: end; text-align: right; }
+.yr-row:hover, .yr.open > .yr-row { background: #f6f8fd; } .yr-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.yr-name { text-align: left; font-weight: 700; font-size: 15px; } .yr-name::after { content: '▾'; color: var(--muted); font-size: 11px; margin-left: 6px; } .yr.open .yr-name::after { content: '▴'; }
+.yr-name i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }
+.yr-n { font-variant-numeric: tabular-nums; } .yr-n small { display: block; font-size: 11px; color: var(--muted); } .yr-n b { font-size: 16px; } .yr-n b.minus { color: var(--danger); } .yr-n em { font-style: normal; font-size: 12.5px; color: var(--warn); }
+.yr-miss { margin: -6px 16px 10px; font-size: 12px; color: var(--warn); text-align: right; }
+.yr-body { padding: 4px 16px 18px; border-top: 1px dashed var(--line); background: #fcfdff; } .yr-body > .table-wrap { margin-top: 12px; }
+.stat > small { display: block; font-size: 11px; margin-top: 2px; }
+.mpick { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; flex-wrap: wrap; } .mpick b { font-size: 20px; min-width: 128px; text-align: center; } .mpick input { width: auto; margin: 0; }
+@media (max-width: 760px) { .yr-row { grid-template-columns: 1fr 1fr; } .yr-name { grid-column: 1 / -1; } .yr-n { text-align: left; } .yr-miss { text-align: left; margin-top: 0; } }
+/* 細かい表は、はじめは一部だけ出す */
+.cut tbody tr:nth-child(n+6), .cut10 tbody tr:nth-child(n+11) { display: none; }
+.mini-h { font-size: 13px; margin: 16px 0 8px; }
+.more { margin-top: 12px; } .more > summary { cursor: pointer; color: var(--accent); font-size: 13.5px; padding: 6px 0; } .more > .table-wrap { margin-top: 6px; }
+.rank .bar { width: 28%; } .rank .bar i { display: block; height: 10px; border-radius: 3px; background: #2a78d6; }
+@media (max-width: 760px) { .rank .bar { display: none; } }
+@media (max-width: 640px) { .stat b { font-size: 17px; } .rank td small { display: none; } .mpick input { display: none; } }

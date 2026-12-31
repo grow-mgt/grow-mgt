@@ -66,7 +66,7 @@ export function buildKanri(fy) {
   return { fy, months, groups, autoMonths, noRows, total: sumCols(all), totalTax: sumTax(all), pending, rowNames: kanriRows().map((r) => r.name) };
 }
 
-/** 年次集計の下に出す、売上・仕入・粗利・利益率（月ごと・税込）。売上か仕入のない月は、粗利と利益率を出さない */
+/** 卸先別の仕入の画面に出す、売上・仕入・粗利・利益率（月ごと・税込）。売上か仕入のない月は、粗利と利益率を出さない */
 export function kanriProfit(k) {
   const sales = salesByTargetMonth(1);
   const s = k.months.map((ym) => sales[ym] || 0), c = k.totalTax;
