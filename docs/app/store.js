@@ -57,11 +57,41 @@ export const store = {
     this.db = await this.backend.load();
     for (const k of ['businesses', 'clients', 'products', 'clientPrices', 'recurring', 'cbmLines', 'invoices', 'catalog']) this.db[k] = this.db[k] || [];
     this.db.settings = this.db.settings || {};
+    this.splitLedger();
     if (!(this.can('edit') && this.can('settings'))) return; // 下の「最初の1回だけの直し」は、設定を変えられる人が開いたときだけ行う
     await this.splitCbmConsul();
     await this.arrangeBusinesses();
     // メールの件名・本文を新しい文面にそろえる（最初の1回だけ。そのあと設定で変えた文面はそのまま使う）
     if (this.setting('mail_tpl') !== '2') await this.saveSettings({ mail_subject: DEFAULT_SETTINGS.mail_subject, mail_body: DEFAULT_SETTINGS.mail_body, mail_tpl: '2' });
+  },
+
+  // 在庫の入出庫と、物件・駐車場の台帳。1件ずつ別々に保存する（2人が同時に入れても、消し合わない）。
+  // 置き場所は recurring と同じ（毎日のバックアップに入るように）。led に 'stock' か 'prop' が入っているものが台帳
+  splitLedger() {
+    const all = [...this.db.recurring, ...(this.db.ledger || [])];
+    this.db.ledger = all.filter((r) => r.led); this.db.recurring = all.filter((r) => !r.led);
+  },
+  ledger(kind) { return (this.db && this.db.ledger || []).filter((r) => r.led === kind); },
+  async saveLedger(row) {
+    this.guard();
+    const i = this.db.ledger.findIndex((x) => x.id === row.id);
+    const old = i >= 0 ? this.db.ledger[i] : null;
+    if (i >= 0) this.db.ledger[i] = row; else this.db.ledger.push(row);
+    try { await this.backend.put(this.db, 'recurring', 'led' + row.id, row); }
+    catch (e) { if (old) this.db.ledger[i] = old; else this.db.ledger = this.db.ledger.filter((x) => x.id !== row.id); throw e; } // 保存できなかったら、画面の数字も元に戻す
+  },
+  async deleteLedger(id) {
+    this.guard();
+    await this.backend.remove(this.db, 'recurring', 'led' + id);
+    this.db.ledger = this.db.ledger.filter((x) => x.id !== id);
+    if (this.backend.kind === 'preview') await this.backend.put(this.db);
+  },
+  // ほかの人が入れた分を読み直す。変わっていたら true
+  async refreshLedger() {
+    if (!this.backend.readAll) return false;
+    const now = (await this.backend.readAll('recurring')).filter((r) => r.led), key = (a) => JSON.stringify([...a].sort((x, y) => x.id - y.id).map((r) => Object.keys(r).sort().map((k) => [k, r[k]])));
+    if (key(now) === key(this.db.ledger)) return false;
+    this.db.ledger = now; return true;
   },
 
   // 事業の並びと名前をそろえる（最初の1回だけ）：スマート介護・CBM・コンサル・不動産賃貸・節電・節水・その他

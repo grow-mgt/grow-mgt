@@ -97,6 +97,7 @@ export class FirestoreBackend {
     out.cbmLines = ps.docs.map((d) => d.data()).sort((a, b) => a.n - b.n).flatMap((p) => p.lines || []);
     return out;
   }
+  async readAll(col) { return (await getDocs(collection(this.fs, col))).docs.map((d) => d.data()); }
   // まだ何も入っていないか（最初のデータの取り込みが必要か）
   async isEmpty() {
     const meta = await getDoc(doc(this.fs, 'meta', 'main'));

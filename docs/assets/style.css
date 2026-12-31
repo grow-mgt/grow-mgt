@@ -505,6 +505,7 @@ th.sortable[data-dir="desc"]::after { content: " ▼"; font-size: 10px; }
 .doc-title { font-weight: 600; }
 .doc .to .client { font-weight: 500; white-space: nowrap; }
 .form label.check { display: flex; align-items: center; gap: 8px; }
+#appDialog .check { flex-wrap: nowrap; } #appDialog .check input { flex: none; }
 .form label.check input { width: auto; }
 
 /* 請求書は、画面でもA4の紙と同じ幅（余白 12mm・14mm）で組み、入りきらないときは全体を縮めて見せる。折り返しの位置は印刷と同じ */
@@ -581,3 +582,14 @@ table.fixed-in input { width: 100%; }
 .stock-in { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .stock-in[hidden] { display: none; }
 .stock-in input { width: 64px; padding: 4px 6px; margin: 0; }
+
+/* 在庫・物件 */
+.stock-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.stock-top h2 { margin: 0 0 2px; }
+.stock-now { font-size: 15px; margin: 6px 0; } .stock-now b { font-size: 34px; line-height: 1.1; color: var(--ok); font-variant-numeric: tabular-nums; } .stock-now.zero b { color: var(--danger); }
+.lots { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 12px 0; }
+.lot { font: inherit; text-align: left; border: 1px dashed #9ab; border-radius: 8px; background: #fff; padding: 8px 10px; min-height: 66px; cursor: pointer; color: var(--ink); display: flex; flex-direction: column; overflow: hidden; }
+.lot b { font-size: 12px; color: var(--muted); } .lot span { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; } .lot small { font-size: 11px; color: var(--warn); }
+.lot:not(.on):not(.end):not(.next) span { color: var(--ok); font-weight: 700; }
+.lot.on { background: #e8eefc; border: 1px solid #b9c9f3; } .lot.end { background: #fff1d6; border: 1px solid #e6c98f; } .lot.next { background: #f1f2f5; border: 1px solid #cfd3da; }
+.lot:disabled { cursor: default; } .lot:focus-visible { outline: 2px solid var(--accent); }

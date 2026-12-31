@@ -4,7 +4,7 @@ import { state, go, setBiz } from '../nav.js';
 import { h, yen, nf, today } from '../util.js';
 import { showFlash } from '../ui.js';
 import { bizShares, targetMonth, profitOf, lostAmount } from '../logic.js';
-import { countedStock, stockBuys } from '../stock-logic.js';
+import { countedStock, stockBuys, ledgerBuys } from '../stock-logic.js';
 import { buildKanri } from '../kanri-logic.js';
 
 const sel = { fy: 0, basis: 'target' };
@@ -91,12 +91,14 @@ export function reportPage() {
   // CBM以外の事業の仕入は、月ごとの金額（税込）を手で入れる（設定に保存）
   let purchases = {};
   try { purchases = JSON.parse(store.setting('purchases') || '{}') || {}; } catch (e) { purchases = {}; }
+  // 「在庫」の画面で入れた仕入れ（入庫）は、仕入に自動で足す
+  const autoBuy = (id, m) => ledgerBuys(id).filter((x) => x.m === m).reduce((a, x) => a + x.qty * x.cost, 0);
   const pd = {};
   for (const b of bizList) {
     if (basis !== 'target') continue;
     // CBMは年次集計（卸先別の管理表）の金額。管理表に明細のない月は、手で入れた月の合計（税込）を使う
     const kan = b.id === 1 ? buildKanri(fy).totalTax : null;
-    const cost = months.map((m, i) => (kan && kan[i]) || Number((purchases[b.id] || {})[m]) || 0);
+    const cost = months.map((m, i) => (kan && kan[i]) || (Number((purchases[b.id] || {})[m]) || 0) + autoBuy(b.id, m));
     const sl = rowOf(sales, b.id);
     // カタログ代など（仕入とは別に払うもの）と、毎月の固定費。固定費は、始まりの月から今月までを数える
     const extra = months.map((m) => Number((extraCost[b.id] || {})[m]) || 0);
@@ -187,9 +189,9 @@ ${canInput ? `
 <details class="card purchase-in" id="purchaseBox"${purchaseOpen ? ' open' : ''}>
   <summary><b>仕入・費用を入力する</b> <span class="muted small">${bid ? h(store.bizOf(bid).name) + '・月ごとの金額（税込）。入れると、上の表に仕入・粗利・純利益が出ます' : ''}</span></summary>
   <form id="purchaseForm">
-    ${bid ? `    <h3 class="pin-h">仕入（税込）</h3>
+    ${bid ? `    <h3 class="pin-h">仕入（税込）${ledgerBuys(bid).length ? ` <span class="muted small">「在庫」の画面で入庫した分（${h(months.filter((m) => autoBuy(bid, m)).map((m) => mLabel(m) + ' ' + nf(autoBuy(bid, m)) + '円').join('、') || 'この年度はなし')}）は自動で足しています。ここには入れないでください</span>` : ''}</h3>
     <div class="purchase-grid">${months.map((m) => `<label>${m.slice(0, 4)}年${mLabel(m)}<input type="text" inputmode="numeric" name="p_${m}" value="${(purchases[bid] || {})[m] ? nf((purchases[bid] || {})[m]) : ''}" placeholder="0"></label>`).join('')}</div>
-    <h3 class="pin-h">在庫を数える商品 <span class="muted small">仕入れたときに1行足します。売れた数は、請求書を発行すると品名と数量から自動で引きます（上の「仕入」にも、仕入れた金額を入れてください）</span></h3>
+    <h3 class="pin-h">在庫を数える商品 <span class="muted small">これから仕入れる分は、上のメニューの「在庫」で入庫してください（ここと「仕入」には入れません）。売れた数は、請求書を発行すると品名と数量から自動で引きます</span></h3>
     <table class="items fixed-in"><thead><tr><th>商品名（請求書の品名に入る言葉）</th><th>仕入れた月</th><th class="w-qty">数</th><th class="w-price">1つの仕入れ値（税込）</th></tr></thead>
     <tbody>${[...(stockBuys()[bid] || []), {}, {}].map((b, i) => `<tr><td><input name="b_name_${i}" value="${h(b.name || '')}" placeholder="例：グランドコア"></td><td><input type="month" name="b_m_${i}" value="${h(b.m || '')}"></td><td><input name="b_qty_${i}" class="r" inputmode="numeric" value="${b.qty ? nf(b.qty) : ''}"></td><td><input name="b_cost_${i}" class="r" inputmode="numeric" value="${b.cost ? nf(b.cost) : ''}"></td></tr>`).join('')}</tbody></table>
     ${(stockBuys()[bid] || []).length ? '' : `<h3 class="pin-h">月末の在庫 <span class="muted small">まとめて仕入れて、売れ残りがある事業だけ（仕入れ値・税込）。在庫が変わった月に入れます。空欄の月は前の月と同じ、売り切れたら 0</span></h3>

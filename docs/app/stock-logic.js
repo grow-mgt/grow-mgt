@@ -11,7 +11,10 @@ const WORK = /工事|設置|取付|取り付け|送料|運搬|点検|保守|調�
 export function stockBuys() {
   try { return JSON.parse(store.setting('stock_buys') || '{}') || {}; } catch (e) { return {}; }
 }
-const allNames = () => [...new Set(Object.values(stockBuys()).flat().map((b) => b.name))].sort((a, b) => norm(b).length - norm(a).length);
+// 「在庫」の画面で入れた「仕入れ」の入庫のうち、仕入れ値が分かっているもの（月次集計の仕入にも、自動で足す）
+export const ledgerBuys = (bizId) => store.ledger('stock').filter((r) => r.dir === 'in' && r.why === 'buy' && Number(r.cost) > 0 && Number(r.biz) === Number(bizId))
+  .map((r) => ({ name: r.name, m: r.date.slice(0, 7), qty: Number(r.qty), cost: Number(r.cost) }));
+export const allNames = () => [...new Set([...Object.values(stockBuys()).flat().map((b) => b.name), ...store.ledger('stock').map((r) => r.name)].filter(Boolean))].sort((a, b) => norm(b).length - norm(a).length);
 
 // 明細の品名から、在庫を数えている商品の名前を探す（なければ空）
 export function stockNameOf(itemName) {
@@ -36,7 +39,7 @@ function soldOf(name, exceptId) {
 
 // 事業の在庫：goods 商品ごとの月末の数、row 月末の在庫の金額（先に仕入れたものから売れたとして数える）。数える商品がない事業は null
 export function countedStock(bizId, exceptId) {
-  const buys = (stockBuys()[bizId] || []).filter((b) => b.name && b.m && Number(b.qty) > 0);
+  const buys = [...(stockBuys()[bizId] || []), ...ledgerBuys(bizId)].filter((b) => b.name && b.m && Number(b.qty) > 0);
   if (!buys.length) return null;
   const goods = [], months = new Set();
   for (const name of [...new Set(buys.map((b) => b.name))]) {
@@ -51,8 +54,40 @@ export function countedStock(bizId, exceptId) {
   return { goods, row };
 }
 
+/* ---------- 実際の在庫（入庫・出庫の記録と、請求書から） ---------- */
+export const IN_WHY = { buy: '仕入れ', back: '貸出・サンプルから戻った', cancel: 'お客様から返品', count: '数え直し（多かった）' };
+export const OUT_WHY = { sale: '販売・納品', lend: '貸出・サンプル', ret: '仕入先へ返品', broken: '破損・紛失', count: '数え直し（少なかった）' };
+const who = (s) => norm(s).replace(/株式会社|有限会社|合同会社|医療法人|\(株\)|\(有\)|様$|御中$/g, '');
+// 在庫を数えている事業（在庫の画面で新しい商品を足すときの入れ先）
+export const stockBiz = (name) => {
+  const hit = Object.entries(stockBuys()).find(([, l]) => l.some((b) => b.name === name)), led = store.ledger('stock').find((r) => r.name === name);
+  return Number(hit ? hit[0] : led ? led.biz : (store.db.businesses.find((b) => /節電/.test(b.name)) || store.businesses()[0]).id);
+};
+/** 商品1つの、今の在庫と動き。販売の出庫と請求書は、お客様ごとに多いほうだけを数える（同じ物を2回引かない） */
+export function physical(name, exceptInvoice) {
+  const rows = store.ledger('stock').filter((r) => r.name === name).map((r) => ({ ...r, src: 'hand' }));
+  for (const l of Object.values(stockBuys())) for (const b of l) if (b.name === name && b.m && Number(b.qty) > 0) rows.push({ src: 'buy', dir: 'in', why: 'buy', date: b.m + '-01', month: 1, qty: Number(b.qty), cost: Number(b.cost) || 0, name });
+  const per = new Map(), at = (k, label) => { if (!per.has(k)) per.set(k, { label, ship: 0, bill: 0, back: 0 }); return per.get(k); };
+  for (const v of store.db.invoices) {
+    if (v.status === 'draft' || v.id === exceptInvoice) continue;
+    const q = (v.items || []).filter((it) => stockNameOf(it.name) === name).reduce((a, it) => a + stockQtyOf(it), 0); if (!q) continue;
+    const c = (store.client(v.client_id) || {}).name || '（取引先なし）';
+    at(who(c), c).bill += q; rows.push({ src: 'invoice', dir: 'out', why: 'sale', date: v.issue_date, qty: q, to: c, invoice: v.id, number: v.number, name });
+  }
+  let inn = 0, other = 0;
+  for (const r of rows) {
+    if (r.src === 'invoice') continue;
+    if (r.dir === 'in') inn += Number(r.qty); else if (r.why !== 'sale') other += Number(r.qty); else at(who(r.to), r.to).ship += Number(r.qty);
+  }
+  const customers = [...per.values()].map((p) => ({ ...p, out: Math.max(p.ship, p.bill), unbilled: Math.max(0, p.ship - p.bill) }));
+  const sold = customers.reduce((a, p) => a + p.out, 0);
+  const lent = rows.filter((r) => r.why === 'lend').reduce((a, r) => a + Number(r.qty), 0) - rows.filter((r) => r.why === 'back').reduce((a, r) => a + Number(r.qty), 0);
+  rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.id || 0) - (a.id || 0)));
+  return { name, rows, in: inn, sold, other, left: inn - sold - other, lent, unbilled: customers.filter((p) => p.unbilled > 0), noCost: rows.filter((r) => r.src === 'hand' && r.dir === 'in' && r.why === 'buy' && !(Number(r.cost) > 0)) };
+}
 // いまの残り（請求書を作る画面で見せる）
+// 先に出庫して請求書がまだの分は、これから請求書にできる数なので足し戻す
 export function stockLeft(name, exceptId) {
-  for (const id of Object.keys(stockBuys())) { const g = (countedStock(id, exceptId) || { goods: [] }).goods.find((x) => x.name === name); if (g) return g.left('9999-12'); }
-  return null;
+  if (!allNames().includes(name)) return null;
+  const g = physical(name, exceptId); return g.left + g.unbilled.reduce((a, p) => a + p.unbilled, 0);
 }

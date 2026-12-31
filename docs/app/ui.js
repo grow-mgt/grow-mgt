@@ -26,6 +26,17 @@ function dialog(html) {
   return dlg;
 }
 
+// 入力の小窓。save(入力欄, 閉じる) を保存を押したときに呼ぶ。うまくいかないときは、小窓を開いたまま理由を出す
+export function formBox(html, save) {
+  const dlg = dialog(`<form class="form">${html}<p class="small" data-err style="color:var(--danger);margin:8px 0 0;white-space:pre-wrap"></p></form>`), f = dlg.querySelector('form'), err = f.querySelector('[data-err]');
+  f.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); const b = f.querySelector('button.primary'); b.disabled = true; err.textContent = '';
+    try { await save(f, () => dlg.close()); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
+  });
+  return f;
+}
+
 // 確認（はい／キャンセル）。はい＝true
 export function confirmBox(message, okLabel = 'はい') {
   return new Promise((resolve) => {
