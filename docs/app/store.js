@@ -221,6 +221,13 @@ export const store = {
     this.db.settings[key] = String(value);
     await this.backend.put(this.db, 'settings', 'main', null);
   },
+  // 長い文字のデータ（スマート介護の1か月分の明細など）。開くときに毎回は読まず、必要なときだけ取り出す
+  async putBlob(key, text) {
+    this.guard();
+    if (this.backend.putBlob) return this.backend.putBlob(key, text);
+    this.blobs = this.blobs || {}; this.blobs[key] = text; // プレビュー：この画面を開いているあいだだけ
+  },
+  async getBlob(key) { return this.backend.getBlob ? this.backend.getBlob(key) : ((this.blobs || {})[key] || null); },
   logEvent(inv, type, detail = '') {
     inv.events = inv.events || [];
     inv.events.push({ id: this.newId(), type, detail, created_at: nowUtc() });

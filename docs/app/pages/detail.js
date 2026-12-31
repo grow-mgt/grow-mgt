@@ -4,6 +4,7 @@ import { go, setBiz } from '../nav.js';
 import { needsCheck, isReconcile, statusOf, statusBadge, setInvoiceStatus, allowedStatuses, refreshPaymentStatus, fillTemplate, publicUrl, STATUS_LABELS } from '../logic.js';
 import { renderInvoiceDoc, fitDocs } from '../doc.js';
 import { sendMail } from '../mailer.js';
+import { months } from '../sk-logic.js';
 import { staffList } from './settings.js';
 import { h, yen, nf, nl2br, jdate, jdatetime, slashDate, today, nowUtc, isYmd, num, randomToken } from '../util.js';
 import { askLost, flash, showFlash, confirmBox } from '../ui.js';
@@ -45,6 +46,7 @@ export function detailPage(id) {
       if (url) return `<a class="btn submit-to" href="${h(url)}" target="_blank" rel="noopener" title="PDFで保存してから、${h(label)}に添付します">${h(label)}を開く</a>`;
       return inv.submit_label ? `<span class="badge b-opened" title="この取引先は、請求書を${h(inv.submit_label)}に添付して提出します">${h(inv.submit_label)}で提出</span>` : '';
     })()}
+    ${/^sk:\d{4}-\d{2}:/.test(inv.source_ref || '') && months().some((m) => m.ym === inv.source_ref.slice(3, 10)) ? `<a class="btn" href="#sk-${h(inv.source_ref.slice(3, 10))}">明細書つきのPDF</a>` : ''}
     <a class="btn" href="#copy-${id}">複製して新規</a>
   </div>
 </div>

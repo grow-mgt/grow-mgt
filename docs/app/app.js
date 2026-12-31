@@ -10,6 +10,7 @@ import { printPage } from './pages/print.js';
 import { clientsPage, clientEditPage } from './pages/clients.js';
 import { productsPage, matrixPage } from './pages/products.js';
 import { cbmPage } from './pages/cbm.js';
+import { skPage } from './pages/sk.js';
 import { kanriPage } from './pages/kanri.js';
 import { fixedPage } from './pages/fixed.js';
 import { paymentsPage } from './pages/payments.js';
@@ -67,6 +68,7 @@ function render() {
   else if (route === 'products') page = productsPage();
   else if (route === 'matrix') page = matrixPage();
   else if (route === 'cbm') page = cbmPage();
+  else if (route === 'sk') page = skPage(arg);
   else if (route === 'kanri') page = kanriPage();
   else if (route === 'fixed') page = fixedPage();
   else if (route === 'payments') page = paymentsPage();

@@ -23,7 +23,7 @@ export function printInvoices(invs) {
 
 /* ---------- PDF ---------- */
 let kit = null;
-function loadKit() {
+export function loadKit() {
   if (!kit) {
     const bytes = async (name) => { const r = await fetch(base + name); if (!r.ok) throw new Error('文字のデータを読み込めませんでした。'); return r.arrayBuffer(); };
     const script = () => new Promise((ok, ng) => {

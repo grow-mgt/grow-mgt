@@ -114,6 +114,19 @@ export class FirestoreBackend {
     }
     await setDoc(doc(this.fs, col, String(id)), plain(data));
   }
+  // 長い文字のデータ：20万文字ずつに分けて meta の下に置く
+  async putBlob(key, text) {
+    const N = 200000, count = Math.ceil(text.length / N) || 1, stamp = new Date().toISOString();
+    for (let i = 0; i < count; i++) await setDoc(doc(this.fs, 'meta', `${key}_${i}`), { text: text.slice(i * N, (i + 1) * N), stamp });
+    await setDoc(doc(this.fs, 'meta', key), { count, stamp, by: this.userEmail() });
+  }
+  async getBlob(key) {
+    const head = await getDoc(doc(this.fs, 'meta', key)); if (!head.exists()) return null;
+    const { count, stamp } = head.data();
+    const parts = await Promise.all(Array.from({ length: count }, (_, i) => getDoc(doc(this.fs, 'meta', `${key}_${i}`))));
+    if (parts.some((p) => !p.exists() || p.data().stamp !== stamp)) throw new Error('保存した明細がそろっていません。もう一度ファイルを読み込んでください。');
+    return parts.map((p) => p.data().text).join('');
+  }
   async remove(db, col, id) { await deleteDoc(doc(this.fs, col, String(id))); }
 
   // 最初の1回：プレビューから書き出したデータをまとめて入れる
